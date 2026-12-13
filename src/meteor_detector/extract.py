@@ -11,7 +11,11 @@ import shutil
 import subprocess
 import tempfile
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
+
+import cv2
+import numpy as np
 
 from . import stamp
 from .meta import ClipMeta
@@ -19,7 +23,7 @@ from .models import MeteorEvent
 from .stamp import find_font
 from .video import iter_frames, probe
 
-__all__ = ["export_event", "extract_clip", "find_font"]
+__all__ = ["export_event", "extract_clip", "find_font", "make_digest"]
 
 X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p"]
 # Sony 等の PCM 音声は MP4 に入らないため AAC に変換
@@ -51,11 +55,29 @@ def _frame_range(event: MeteorEvent, fps: float, n_frames: int,
     return f0, f1
 
 
+@lru_cache(maxsize=32)
+def has_audio(video: Path) -> bool:
+    """音声トラックがあるか(ffprobe が無ければ「ある」とみなす)。"""
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe is None:
+        return True
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "a", "-show_entries",
+                        "stream=index", "-of", "csv=p=0", str(video)],
+                       capture_output=True, text=True, check=False)
+    return bool(r.stdout.strip())
+
+
 def extract_clip(video: Path, event: MeteorEvent, out: Path,
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
                  meta: ClipMeta | None = None, font: str | None = None,
+                 lead_still: np.ndarray | None = None, lead_sec: float = 1.0,
                  **_ignored) -> Path:
-    """クリップを書き出す。meta があれば撮影時刻(補正込み)を各フレームに焼き込む。"""
+    """クリップを書き出す。
+
+    meta があれば撮影時刻(補正込み)を各フレームに焼き込む。
+    lead_still (uint8 BGR, 動画と同じ大きさ) を渡すと、先頭にその静止画を lead_sec 秒
+    表示してから動画を続ける(音声は静止画の分だけ遅らせる)。
+    """
     ffmpeg = _ffmpeg()
     out.parent.mkdir(parents=True, exist_ok=True)
     info = probe(video)
@@ -63,7 +85,7 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
     f0, f1 = _frame_range(event, fps, info.frame_count, pre, post)
     ss, dur = f0 / fps, (f1 - f0) / fps
 
-    if meta is None or copy:
+    if (meta is None and lead_still is None) or copy:
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-ss", f"{ss:.3f}", "-i", str(video),
                "-t", f"{dur:.3f}", "-map", "0:v:0", "-map", "0:a?", "-dn"]
         cmd += ["-c:v", "copy"] if copy else X264  # copy は高速だがキーフレーム単位でずれる
@@ -72,16 +94,27 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
 
     font = font or find_font()
     rate = Fraction(fps).limit_denominator(1001)
+    n_lead = max(1, round(lead_sec * fps)) if lead_still is not None else 0
     cmd = [ffmpeg, "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{info.width}x{info.height}",
            "-r", f"{rate.numerator}/{rate.denominator}", "-i", "-",
-           "-ss", f"{ss:.3f}", "-t", f"{dur:.3f}", "-i", str(video),
-           "-map", "0:v:0", "-map", "1:a?", "-shortest", *X264, *AAC, str(out)]
+           "-ss", f"{ss:.3f}", "-t", f"{dur:.3f}", "-i", str(video), "-map", "0:v:0"]
+    if has_audio(video):
+        cmd += ["-map", "1:a:0"]
+        if n_lead:
+            ms = round(n_lead / fps * 1000)
+            cmd += ["-af", f"adelay=delays={ms}:all=1,apad"]
+    cmd += ["-shortest", *X264, *AAC, str(out)]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
         try:
+            if n_lead:
+                still = np.ascontiguousarray(lead_still).tobytes()
+                for _ in range(n_lead):
+                    proc.stdin.write(still)
             for n, frame in iter_frames(video, f0, f1):
-                stamp.apply_uint8(frame, meta.format_time(n / fps), font)
+                if meta is not None:
+                    stamp.apply_uint8(frame, meta.format_time(n / fps), font)
                 proc.stdin.write(frame.tobytes())
         except BrokenPipeError:
             pass
@@ -95,14 +128,47 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
     return out
 
 
+def make_digest(segments: list[Path], out: Path) -> Path:
+    """同じ設定で書き出した動画をつなげて1本にする(再エンコードなし)。"""
+    if not segments:
+        raise ValueError("つなげる動画がありません")
+    ffmpeg = _ffmpeg()
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+        for seg in segments:
+            f.write("file '" + str(Path(seg).resolve()).replace("'", "'\\''") + "'\n")
+        lst = f.name
+    try:
+        _run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
+              "-c", "copy", "-movflags", "+faststart", str(out)])
+    finally:
+        Path(lst).unlink(missing_ok=True)
+    return out
+
+
+def digest_path(outdir: Path, video: Path) -> Path:
+    return outdir / f"{video.stem}_all_meteors.mp4"
+
+
+def digest_segments(files: list[Path]) -> list[Path]:
+    """書き出したファイルから、つなげる動画を選ぶ(静止画付き動画があればそちらを優先)。"""
+    combined = [f for f in files if f.name.endswith("_combined.mp4")]
+    if combined:
+        return combined
+    return [f for f in files if f.suffix == ".mp4" and not f.name.endswith("_all_meteors.mp4")]
+
+
 def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                  clip: bool = True, still: bool = True, fmt: str = "tif",
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
+                 combined: bool = False, still_sec: float = 1.0,
                  meta: ClipMeta | None = None, timestamp: bool = True,
                  font: str | None = None, **_ignored) -> list[Path]:
-    """1つの流星をクリップ・静止画として書き出す(CLI と GUI 共通)。
+    """1つの流星を書き出す(CLI と GUI 共通)。
 
-    timestamp=True かつ meta があれば、クリップと静止画に撮影時刻(補正済み)を入れる。
+    clip     … 流星の前後の動画 (_meteorNNN.mp4)
+    still    … 比較明合成の静止画 (_meteorNNN.tif 等)
+    combined … 静止画を still_sec 秒表示 → 動画 の順に1本にした動画 (_meteorNNN_combined.mp4)
+    timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
     """
     from .still import meteor_over_background, save_image
 
@@ -114,9 +180,17 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     if clip:
         written.append(extract_clip(video, event, base.with_suffix(".mp4"), pre, post, copy,
                                     meta=stamp_meta, font=font))
-    if still:
+    img = None
+    if still or combined:
         img = meteor_over_background(video, event.start_frame, event.end_frame + 1)
         if stamp_meta is not None:
             img = stamp.apply_float(img, stamp_meta.format_time(event.start_sec), font)
+    if still:
         written.append(save_image(img, base.with_suffix(f".{fmt}")))
+    if combined:
+        lead = cv2.cvtColor((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8),
+                            cv2.COLOR_RGB2BGR)
+        written.append(extract_clip(video, event, base.with_name(base.name + "_combined.mp4"),
+                                    pre, post, meta=stamp_meta, font=font,
+                                    lead_still=lead, lead_sec=still_sec))
     return written

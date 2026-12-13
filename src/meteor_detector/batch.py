@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .detect import CancelFn, DetectParams, ProgressFn, detect
-from .extract import export_event
+from .extract import digest_path, digest_segments, export_event, make_digest
 from .meta import ClipMeta, load_meta
 from .models import save_events
 
@@ -85,4 +85,7 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
         when = f" {meta.format_time(ev.start_sec)}" if meta else ""
         log(f"  #{ev.id}{when} を書き出し中…")
         res.files += export_event(video, ev, res.outdir, meta=meta, **opts)
+    if opts.get("digest") and (segs := digest_segments(res.files)):
+        log(f"  全流星を1本につなげています ({len(segs)} 本)…")
+        res.files.append(make_digest(segs, digest_path(res.outdir, video)))
     return res

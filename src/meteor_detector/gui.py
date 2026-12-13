@@ -58,7 +58,7 @@ from .batch import (
     process_video,
 )
 from .detect import DetectionCancelled, DetectParams, detect
-from .extract import export_event, find_font
+from .extract import digest_path, digest_segments, export_event, find_font, make_digest
 from .meta import ClipMeta, load_meta
 from .models import MeteorEvent, load_events, load_json, save_events
 from .video import VideoInfo, iter_frames, probe
@@ -213,6 +213,11 @@ class ExportWorker(QObject):
                 self.progress.emit(i, n, f"#{ev.id} を書き出し中…")
                 written += export_event(self.info.path, ev, self.outdir, meta=self.meta,
                                         font=find_font(), **self.opts)
+            if self.opts.get("digest") and not self._cancel:
+                segs = digest_segments(written)
+                if segs:
+                    self.progress.emit(n, n, "全流星を1本につなげています…")
+                    written.append(make_digest(segs, digest_path(self.outdir, self.info.path)))
             self.progress.emit(n, n, "完了")
         except Exception as e:  # noqa: BLE001
             self.failed.emit(f"{type(e).__name__}: {e}")
@@ -460,8 +465,20 @@ class MainWindow(QMainWindow):
         self.sp_pre = QDoubleSpinBox(minimum=0, maximum=30, value=1.0, singleStep=0.5, suffix=" 秒")
         self.sp_post = QDoubleSpinBox(minimum=0, maximum=30, value=1.0, singleStep=0.5,
                                       suffix=" 秒")
+        self.chk_combined = QCheckBox("静止画 → 動画 を1本にまとめた動画")
+        self.chk_combined.setToolTip("比較明合成の静止画を指定秒数表示してから、流星の動画を続けます "
+                                     "(_combined.mp4)")
+        self.sp_still_sec = QDoubleSpinBox(minimum=0.1, maximum=60, value=1.0, singleStep=0.5,
+                                           decimals=1, suffix=" 秒")
+        self.chk_digest = QCheckBox("全流星を1本の動画につなげる")
+        self.chk_digest.setToolTip("書き出した動画(まとめた動画があればそちら)を時刻順につなげます "
+                                   "(_all_meteors.mp4)")
+        self.chk_combined.toggled.connect(self.sp_still_sec.setEnabled)
         f.addRow(self.chk_clip)
         f.addRow(self.chk_still)
+        f.addRow(self.chk_combined)
+        f.addRow("　静止画の表示時間", self.sp_still_sec)
+        f.addRow(self.chk_digest)
         f.addRow(self.chk_stamp)
         f.addRow("静止画の形式", self.cb_fmt)
         f.addRow("前の余白", self.sp_pre)
@@ -611,6 +628,10 @@ class MainWindow(QMainWindow):
         self.chk_stamp.setChecked(s.value("stamp", "true") == "true")
         self.cb_fmt.setCurrentText(str(s.value("fmt", next(iter(FORMATS)))))
         self.chk_auto.setChecked(s.value("auto_export", "false") == "true")
+        self.chk_combined.setChecked(s.value("combined", "false") == "true")
+        self.sp_still_sec.setValue(float(s.value("still_sec", 1.0)))
+        self.sp_still_sec.setEnabled(self.chk_combined.isChecked())
+        self.chk_digest.setChecked(s.value("digest", "false") == "true")
         self.ed_out.setText(str(s.value("outbase", str(DEFAULT_OUTBASE))))
 
     def _save_settings(self) -> None:
@@ -623,6 +644,9 @@ class MainWindow(QMainWindow):
         s.setValue("stamp", "true" if self.chk_stamp.isChecked() else "false")
         s.setValue("fmt", self.cb_fmt.currentText())
         s.setValue("auto_export", "true" if self.chk_auto.isChecked() else "false")
+        s.setValue("combined", "true" if self.chk_combined.isChecked() else "false")
+        s.setValue("still_sec", self.sp_still_sec.value())
+        s.setValue("digest", "true" if self.chk_digest.isChecked() else "false")
         if self.ed_out.text():
             s.setValue("outbase", self.ed_out.text())
 
@@ -986,10 +1010,15 @@ class MainWindow(QMainWindow):
             return None
         return base
 
+    def _has_output(self) -> bool:
+        return any(c.isChecked() for c in (self.chk_clip, self.chk_still, self.chk_combined))
+
     def _export_opts(self) -> dict:
         return {"clip": self.chk_clip.isChecked(), "still": self.chk_still.isChecked(),
                 "fmt": FORMATS[self.cb_fmt.currentText()], "pre": self.sp_pre.value(),
-                "post": self.sp_post.value(), "timestamp": self.chk_stamp.isChecked()}
+                "post": self.sp_post.value(), "timestamp": self.chk_stamp.isChecked(),
+                "combined": self.chk_combined.isChecked(), "still_sec": self.sp_still_sec.value(),
+                "digest": self.chk_digest.isChecked()}
 
     def _detect_params(self) -> DetectParams:
         p = DetectParams(scale=SCALES[self.cb_scale.currentText()], sigma=self.sp_sigma.value(),
@@ -1015,8 +1044,8 @@ class MainWindow(QMainWindow):
             if confirm:
                 QMessageBox.information(self, APP_NAME, "書き出す流星にチェックを入れてください")
             return
-        if not (self.chk_clip.isChecked() or self.chk_still.isChecked()):
-            QMessageBox.information(self, APP_NAME, "動画クリップか静止画を選んでください")
+        if not self._has_output():
+            QMessageBox.information(self, APP_NAME, "書き出す内容(動画・静止画・まとめた動画)を選んでください")
             return
         if self._check_outbase() is None:
             return
@@ -1087,8 +1116,8 @@ class MainWindow(QMainWindow):
         videos = self._batch_paths()
         if not videos:
             return
-        if not (self.chk_clip.isChecked() or self.chk_still.isChecked()):
-            QMessageBox.information(self, APP_NAME, "動画クリップか静止画を選んでください")
+        if not self._has_output():
+            QMessageBox.information(self, APP_NAME, "書き出す内容(動画・静止画・まとめた動画)を選んでください")
             return
         base = self._check_outbase()
         if base is None:

@@ -125,3 +125,36 @@ def test_stamp_draws_text_in_bottom_band():
     band, top = frame[1900:2100], frame[:1500]
     assert band.max() > 200 and band.min() < 60   # 白い文字と暗い帯
     assert (top == 80).all()                      # 上部は変化なし
+
+
+def test_combined_clip_and_digest(tmp_path):
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg がありません")
+    from meteor_detector.extract import digest_segments, export_event, make_digest
+
+    v = tmp_path / "C0001.avi"
+    make_video(v)  # 30fps, 40フレーム, 流星はフレーム15-19
+    ev = MeteorEvent(id=1, start_frame=15, end_frame=19, fps=30.0, bbox=(100, 80, 300, 150),
+                     peak_brightness=50.0)
+    files = export_event(v, ev, tmp_path, clip=True, still=False, combined=True, still_sec=0.5,
+                         pre=0.2, post=0.2, timestamp=False)
+    names = sorted(f.name for f in files)
+    assert names == ["C0001_meteor001.mp4", "C0001_meteor001_combined.mp4"]
+
+    def frames(p):
+        r = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                            "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(p)],
+                           capture_output=True, text=True, check=True)
+        return int(r.stdout.strip())
+
+    clip, comb = (tmp_path / n for n in names)
+    assert frames(comb) == frames(clip) + 15  # 0.5秒 × 30fps の静止画が先頭に付く
+    segs = digest_segments(files)
+    assert segs == [comb]
+    dig = make_digest(segs * 2, tmp_path / "C0001_all_meteors.mp4")
+    assert frames(dig) == 2 * frames(comb)

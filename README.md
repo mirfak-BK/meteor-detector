@@ -31,6 +31,10 @@ uv run meteor-gui
    出力先は「出力フォルダ / 撮影日_ファイル名」(既定の出力フォルダは `~/Movies/MeteorDetector`)。
    検出結果(JSON)も保存され、メニュー「検出結果を開く」で続きから作業できる
    - 「検出後、確認せずにすべて書き出す」をオンにすると、検出が終わり次第自動で書き出す
+   - 「静止画 → 動画 を1本にまとめた動画」: 比較明の静止画を指定秒数(既定1秒)表示してから流星の動画を続ける
+     (`_meteorNNN_combined.mp4`)。音声は静止画の分だけ遅らせて合わせる
+   - 「全流星を1本の動画につなげる」: 書き出した動画(まとめた動画があればそちら)を時刻順につなげる
+     (`_all_meteors.mp4`)
 6. **一括処理** (右上の「一括処理」タブ) — 動画やフォルダ(SDカードの `PRIVATE/M4ROOT/CLIP` など)を追加して
    「一括処理を開始」。全動画を確認なしで検出→書き出し。時計補正を有効にしていれば全動画に適用
 
@@ -62,6 +66,12 @@ uv run meteor still samples/night.mp4 --start 120 --end 125 --mode max -o output
 
 ```bash
 uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP -o ~/Movies/MeteorDetector --clock-offset 12.3
+```
+
+静止画 → 動画 のまとめ動画と、全流星をつなげた動画も作る:
+
+```bash
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP --combined --still-sec 2 --digest
 ```
 
 カメラの時計がずれている場合:
