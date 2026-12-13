@@ -29,6 +29,7 @@ class MeteorEvent:
     bbox: tuple[int, int, int, int]  # x, y, w, h
     peak_brightness: float
     hits: list[LineHit] = field(default_factory=list)
+    reject: str | None = None  # 除外理由 (None=流星として採用)
 
     @property
     def start_sec(self) -> float:
@@ -39,15 +40,32 @@ class MeteorEvent:
         return (self.end_frame + 1) / self.fps
 
     @property
+    def center(self) -> tuple[float, float]:
+        x, y, w, h = self.bbox
+        return x + w / 2, y + h / 2
+
+    @property
+    def extent(self) -> float:
+        return (self.bbox[2] ** 2 + self.bbox[3] ** 2) ** 0.5
+
+    @property
+    def n_frames(self) -> int:
+        return self.end_frame - self.start_frame + 1
+
+    @property
     def duration_sec(self) -> float:
         return self.end_sec - self.start_sec
 
 
-def save_events(events: list[MeteorEvent], path: Path, video: str) -> None:
-    data = {
-        "video": video,
-        "events": [asdict(e) | {"start_sec": e.start_sec, "end_sec": e.end_sec} for e in events],
-    }
+def _dump(e: MeteorEvent) -> dict:
+    return asdict(e) | {"start_sec": e.start_sec, "end_sec": e.end_sec}
+
+
+def save_events(events: list[MeteorEvent], path: Path, video: str,
+                rejected: list[MeteorEvent] | None = None) -> None:
+    data = {"video": video, "events": [_dump(e) for e in events]}
+    if rejected:
+        data["rejected"] = [_dump(e) for e in rejected]
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

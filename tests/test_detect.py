@@ -5,7 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from meteor_detector.detect import DetectParams, detect
+from meteor_detector.detect import DetectParams, classify, detect
+from meteor_detector.models import MeteorEvent
 from meteor_detector.still import composite
 
 
@@ -29,7 +30,7 @@ def make_video(path: Path, n=40, w=640, h=360, meteor=range(15, 20)) -> None:
 def test_detect_single_meteor(tmp_path):
     v = tmp_path / "synthetic.avi"
     make_video(v)
-    events = detect(v, DetectParams(scale=1.0))
+    events, _ = detect(v, DetectParams(scale=1.0))
     assert len(events) == 1
     e = events[0]
     assert 14 <= e.start_frame <= 16 and 18 <= e.end_frame <= 21
@@ -40,3 +41,25 @@ def test_composite_max(tmp_path):
     make_video(v)
     img = composite(v, 15, 20, "max")
     assert img.shape == (360, 640, 3) and img.max() > 0.8
+
+
+def _ev(frame, x, y, w=30, h=30, n=1, fps=24.0):
+    return MeteorEvent(id=0, start_frame=frame, end_frame=frame + n - 1, fps=fps,
+                       bbox=(x, y, w, h), peak_brightness=50.0)
+
+
+def test_classify_rejects_blinking_aircraft_keeps_meteor():
+    p = DetectParams()
+    # 航空機: 0.5秒ごとに点滅しながら 60px/秒 で右へ移動 (12回)
+    plane = [_ev(12 * i, 1000 + 30 * i, 100) for i in range(12)]
+    meteor = _ev(60, 300, 800, w=200, h=150, n=10)
+    noise = _ev(90, 2000, 700, w=40, h=16)
+    meteors, rejected = classify(plane + [meteor, noise], p)
+    assert [m.bbox for m in meteors] == [meteor.bbox]
+    assert sum(e.reject == "track" for e in rejected) == 12
+    assert noise.reject == "noise"
+
+
+def test_classify_rejects_long_trail():
+    meteors, rejected = classify([_ev(0, 100, 100, w=600, h=50, n=24 * 5)], DetectParams())
+    assert not meteors and rejected[0].reject == "long"

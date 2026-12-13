@@ -5,8 +5,8 @@
   2. ノイズレベル(MAD)に応じた閾値で二値化し、小さなノイズを除去
   3. 確率的ハフ変換で直線状の光跡を検出
   4. 時間的に近く位置も近いヒットを1イベントにまとめる
-今後の改良候補: 航空機(点滅・低速)/人工衛星(低速・長時間)の除外、
-  速度・継続時間によるフィルタ、ML分類。
+  5. 分類: 点滅しながら一定速度で進む軌跡(航空機)・長時間続く光跡(衛星)・
+     1フレームのみ/小さすぎる候補(ノイズ)を除外
 """
 
 from __future__ import annotations
@@ -32,8 +32,14 @@ class DetectParams:
     blur: int = 3               # 差分前のガウシアンぼかし(奇数, 0で無効)
     join_frames: int = 3        # 何フレーム空いても同一イベントとみなすか
     join_dist: int = 150        # 同一イベントとみなす距離(元解像度px)
-    min_frames: int = 1         # イベント成立に必要なヒットのフレーム数
+    min_frames: int = 2         # 流星とみなす最小フレーム数(1フレームのみはノイズ)
+    min_extent: int = 60        # 流星とみなす最小の大きさ(bbox対角, 元解像度px)
     max_frames: int | None = None  # これより長いものは衛星・航空機として除外
+    max_duration: float = 3.0   # 秒。これより長く続く光跡は衛星・航空機として除外
+    track_gap: float = 3.0      # 秒。点滅の間隔としてつなぐ最大間隔
+    track_speed: float = 400.0  # px/秒。軌跡としてつなぐ最大速度(流星よりずっと遅い)
+    track_tol: float = 80.0     # px。軌跡の予測位置からの許容ずれ
+    track_min: int = 3          # この個数以上つながった軌跡を航空機/衛星とみなす
     mask: Path | None = None    # 白=解析対象, 黒=除外 のマスク画像
 
 
@@ -64,8 +70,16 @@ def detect_lines(diff: np.ndarray, p: DetectParams) -> list[tuple[int, int, int,
 
 
 def detect(video: Path, params: DetectParams | None = None,
-           start: int = 0, end: int | None = None) -> list[MeteorEvent]:
+           start: int = 0, end: int | None = None) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
+    """(流星, 除外された候補) を返す。"""
     p = params or DetectParams()
+    hits, fps = detect_hits(video, p, start, end)
+    return classify(group_hits(hits, fps, p), p)
+
+
+def detect_hits(video: Path, p: DetectParams, start: int = 0,
+                end: int | None = None) -> tuple[list[LineHit], float]:
+    """フレームごとの線分検出のみ(重い処理)。"""
     info = probe(video)
     inv = 1.0 / p.scale
 
@@ -96,7 +110,7 @@ def detect(video: Path, params: DetectParams | None = None,
                 hits.append(LineHit(idx, X1, Y1, X2, Y2, length, bright))
         prev = cur
 
-    return group_hits(hits, info.fps, p)
+    return hits, info.fps
 
 
 def _center(h: LineHit) -> tuple[float, float]:
@@ -121,11 +135,7 @@ def group_hits(hits: list[LineHit], fps: float, p: DetectParams) -> list[MeteorE
     events: list[MeteorEvent] = []
     for g in groups:
         frames = {h.frame for h in g}
-        if len(frames) < p.min_frames:
-            continue
         s, e = min(frames), max(frames)
-        if p.max_frames and (e - s + 1) > p.max_frames:
-            continue
         xs = [v for h in g for v in (h.x1, h.x2)]
         ys = [v for h in g for v in (h.y1, h.y2)]
         x0, y0 = min(xs), min(ys)
@@ -135,3 +145,61 @@ def group_hits(hits: list[LineHit], fps: float, p: DetectParams) -> list[MeteorE
             peak_brightness=max(h.brightness for h in g), hits=g,
         ))
     return events
+
+
+def _dist(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def link_tracks(events: list[MeteorEvent], p: DetectParams) -> list[list[MeteorEvent]]:
+    """一定速度で直線的に進む候補列(航空機の点滅など)をつなぐ。"""
+    tracks: list[list[MeteorEvent]] = []
+    for e in sorted(events, key=lambda e: e.start_frame):
+        c, t = e.center, e.start_sec
+        best, best_err = None, float("inf")
+        for tr in tracks:
+            last = tr[-1]
+            dt = t - last.start_sec
+            if dt <= 0 or dt > p.track_gap:
+                continue
+            lc = last.center
+            if len(tr) >= 2:
+                prev = tr[-2]
+                pdt = last.start_sec - prev.start_sec
+                vx = (lc[0] - prev.center[0]) / pdt
+                vy = (lc[1] - prev.center[1]) / pdt
+                err = _dist(c, (lc[0] + vx * dt, lc[1] + vy * dt))
+                ok = err <= p.track_tol
+            else:
+                err = _dist(c, lc)
+                ok = err <= p.track_speed * dt + p.track_tol
+            if ok and err < best_err:
+                best, best_err = tr, err
+        if best is None:
+            tracks.append([e])
+        else:
+            best.append(e)
+    return tracks
+
+
+def classify(events: list[MeteorEvent], p: DetectParams
+             ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
+    """候補を流星と除外に分ける。除外には reject に理由を入れる。"""
+    for e in events:
+        e.reject = None
+    for tr in link_tracks(events, p):
+        if len(tr) >= p.track_min and tr[-1].end_sec - tr[0].start_sec >= 1.0:
+            for e in tr:
+                e.reject = "track"  # 航空機・人工衛星(点滅しながら低速で移動)
+    for e in events:
+        if e.reject:
+            continue
+        if e.duration_sec > p.max_duration or (p.max_frames and e.n_frames > p.max_frames):
+            e.reject = "long"   # 長時間続く光跡
+        elif e.n_frames < p.min_frames or e.extent < p.min_extent:
+            e.reject = "noise"
+    meteors = [e for e in events if e.reject is None]
+    rejected = [e for e in events if e.reject is not None]
+    for i, e in enumerate(meteors, 1):
+        e.id = i
+    return meteors, rejected

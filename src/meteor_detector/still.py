@@ -22,10 +22,12 @@ def composite(video: Path, start: int, end: int, mode: Mode = "max") -> np.ndarr
     stack: list[np.ndarray] = []
     n = 0
     for _, frame in iter_frames(video, start, end):
-        f = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         if mode == "median":
-            stack.append(f)
-        elif acc is None:
+            stack.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))  # uint8 のまま保持
+            n += 1
+            continue
+        f = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        if acc is None:
             acc = f.copy()
         elif mode == "max":
             np.maximum(acc, f, out=acc)
@@ -35,13 +37,22 @@ def composite(video: Path, start: int, end: int, mode: Mode = "max") -> np.ndarr
     if n == 0:
         raise RuntimeError("フレームを読めませんでした")
     if mode == "median":
-        return np.median(np.stack(stack), axis=0).astype(np.float32)
+        return _median_uint8(stack)
     if mode == "mean":
         return acc / n
     return acc
 
 
-def meteor_over_background(video: Path, start: int, end: int, bg_frames: int = 30) -> np.ndarray:
+def _median_uint8(frames: list[np.ndarray], rows: int = 128) -> np.ndarray:
+    """4K でもメモリを食わないよう、行ブロックごとに中央値を取る。"""
+    arr = np.stack(frames)  # (N, H, W, 3) uint8
+    out = np.empty(arr.shape[1:], np.float32)
+    for r in range(0, arr.shape[1], rows):
+        out[r:r + rows] = np.median(arr[:, r:r + rows], axis=0)
+    return out / 255.0
+
+
+def meteor_over_background(video: Path, start: int, end: int, bg_frames: int = 24) -> np.ndarray:
     """流星区間の比較明合成を、直前区間の中央値背景(ノイズ低減)に重ねる。"""
     bg_start = max(0, start - bg_frames)
     bg = composite(video, bg_start, max(bg_start + 1, start), "median")
