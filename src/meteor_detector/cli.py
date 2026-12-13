@@ -50,6 +50,20 @@ def _clock_options(f):
     return f
 
 
+def _box_opts(on: bool, color: str, opacity: float, width: int, on_still: bool) -> dict | None:
+    if not on:
+        return None
+    from .stamp import parse_color
+
+    try:
+        parse_color(color)
+    except ValueError as e:
+        raise click.BadParameter(str(e), param_hint="--box-color") from None
+    if not 0.0 < opacity <= 1.0:
+        raise click.BadParameter("0 より大きく 1 以下で指定してください", param_hint="--box-opacity")
+    return {"color": color, "opacity": opacity, "thickness": width, "on_still": on_still}
+
+
 def _apply_clock(meta: ClipMeta | None, clock_offset, true_time, at_sec,
                  default: float = 0.0) -> None:
     if meta is None:
@@ -138,11 +152,18 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
               help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--skip-existing", is_flag=True,
               help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
+@click.option("--box/--no-box", default=False, show_default=True,
+              help="まとめ動画の静止画で流星を枠で囲む")
+@click.option("--box-color", default="#FFD200", show_default=True, help="枠の色 (#RRGGBB)")
+@click.option("--box-opacity", default=0.8, show_default=True, help="枠の不透明度 (0〜1)")
+@click.option("--box-width", default=0, show_default=True, help="枠の太さ(px)。0 は自動")
+@click.option("--box-on-still", is_flag=True, help="静止画ファイルにも枠を描く")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @_clock_options
 def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
                 combined=False, still_sec=1.0, digest=False, audio=True, skip_existing=False,
+                box=False, box_color="#FFD200", box_opacity=0.8, box_width=0, box_on_still=False,
                 clock_offset=None, true_time=None, at_sec=None) -> None:
     """検出結果からクリップと静止画を書き出す。
 
@@ -167,6 +188,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
         files = export_event(video, e, outdir, clip=True, still=still, fmt=fmt, pre=pre,
                              post=post, copy=copy, combined=combined, still_sec=still_sec,
                              audio=audio, skip_existing=skip_existing,
+                             box=_box_opts(box, box_color, box_opacity, box_width, box_on_still),
                              meta=meta, timestamp=timestamp, font=font)
         written += files
         click.echo(f"#{e.id} → " + ", ".join(f.name for f in files))
@@ -196,12 +218,19 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
               help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--skip-existing", is_flag=True,
               help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
+@click.option("--box/--no-box", default=False, show_default=True,
+              help="まとめ動画の静止画で流星を枠で囲む")
+@click.option("--box-color", default="#FFD200", show_default=True, help="枠の色 (#RRGGBB)")
+@click.option("--box-opacity", default=0.8, show_default=True, help="枠の不透明度 (0〜1)")
+@click.option("--box-width", default=0, show_default=True, help="枠の太さ(px)。0 は自動")
+@click.option("--box-on-still", is_flag=True, help="静止画ファイルにも枠を描く")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.option("--skip-done/--no-skip-done", default=True, show_default=True,
               help="前回、書き出しまで終わった動画は飛ばす")
 def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, clip, still, fmt,
-              pre, post, combined, still_sec, audio, skip_existing, digest, skip_done) -> None:
+              pre, post, combined, still_sec, audio, skip_existing, box, box_color, box_opacity,
+              box_width, box_on_still, digest, skip_done) -> None:
     """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。
 
     Ctrl+C で中断しても、同じコマンドで続きから再開する(終わった動画は飛ばし、
@@ -219,7 +248,8 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, c
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line)
     opts = {"clip": clip, "still": still, "fmt": fmt, "pre": pre, "post": post,
             "timestamp": timestamp, "combined": combined, "still_sec": still_sec,
-            "digest": digest, "audio": audio, "skip_existing": skip_existing}
+            "digest": digest, "audio": audio, "skip_existing": skip_existing,
+            "box": _box_opts(box, box_color, box_opacity, box_width, box_on_still)}
     total_m, errors = 0, 0
     for i, v in enumerate(videos, 1):
         click.echo(f"[{i}/{len(videos)}] {v}")
@@ -272,12 +302,18 @@ def still_cmd(video, start, end, mode, out) -> None:
               help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--skip-existing", is_flag=True,
               help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
+@click.option("--box/--no-box", default=False, show_default=True,
+              help="まとめ動画の静止画で流星を枠で囲む")
+@click.option("--box-color", default="#FFD200", show_default=True, help="枠の色 (#RRGGBB)")
+@click.option("--box-opacity", default=0.8, show_default=True, help="枠の不透明度 (0〜1)")
+@click.option("--box-width", default=0, show_default=True, help="枠の太さ(px)。0 は自動")
+@click.option("--box-on-still", is_flag=True, help="静止画ファイルにも枠を描く")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.pass_context
 def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1,
             clock_offset, true_time, at_sec, timestamp, combined, still_sec, audio,
-            skip_existing, digest) -> None:
+            skip_existing, box, box_color, box_opacity, box_width, box_on_still, digest) -> None:
     """検出 → 切り出し → 静止画 を一括実行。"""
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
@@ -286,7 +322,8 @@ def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
                copy=False, still=True, fmt="tif", timestamp=timestamp, font=None,
                combined=combined, still_sec=still_sec, digest=digest, audio=audio,
-               skip_existing=skip_existing)
+               skip_existing=skip_existing, box=box, box_color=box_color,
+               box_opacity=box_opacity, box_width=box_width, box_on_still=box_on_still)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from dataclasses import dataclass
@@ -19,11 +20,22 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QSettings, QSize, Qt, QThread, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QImage, QPalette, QPixmap
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QImage,
+    QPainter,
+    QPalette,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -31,6 +43,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -70,6 +83,7 @@ from .extract import (
 )
 from .meta import ClipMeta, load_meta
 from .models import MeteorEvent, load_events, load_json, save_events
+from .stamp import DEFAULT_BOX_COLOR, box_geometry
 from .video import VideoInfo, iter_frames, probe
 
 try:  # 動画プレビュー(環境によっては無いこともある)
@@ -88,6 +102,12 @@ REJECT_LABELS = {
     "noise": "除外: ノイズ",
 }
 FORMATS = {"TIFF (16bit)": "tif", "PNG": "png", "JPEG": "jpg"}
+DEFAULT_BOX_FAVORITES = [
+    {"name": "黄色 (標準)", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
+    {"name": "赤・太め", "color": "#FF3B30", "opacity": 0.7, "thickness": 10},
+    {"name": "水色・控えめ", "color": "#5AC8FA", "opacity": 0.5, "thickness": 0},
+    {"name": "白・細め", "color": "#FFFFFF", "opacity": 0.6, "thickness": 3},
+]
 SCALES = {"1/2 (標準)": 0.5, "1/4 (高速)": 0.25, "等倍 (高精度・低速)": 1.0}
 
 
@@ -136,10 +156,6 @@ def event_images(info: VideoInfo, ev: MeteorEvent) -> tuple[np.ndarray, np.ndarr
     thumb = cv2.resize(crop, (160, 160), interpolation=cv2.INTER_AREA)
     scale = min(1.0, 1600 / w)
     prev = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    pad = 12
-    cv2.rectangle(prev, (int(x * scale) - pad, int(y * scale) - pad),
-                  (int((x + bw) * scale) + pad, int((y + bh) * scale) + pad),
-                  (255, 210, 0), 2, cv2.LINE_AA)
     return thumb, prev
 
 
@@ -347,7 +363,7 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self._build_left())
         splitter.addWidget(self._build_right())
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([380, 1120])
+        splitter.setSizes([490, 1010])
         self.setCentralWidget(splitter)
         self.statusBar().showMessage("動画を開いてください (⌘O)")
         self._update_enabled()
@@ -490,6 +506,7 @@ class MainWindow(QMainWindow):
                                      "(_combined.mp4)")
         self.sp_still_sec = QDoubleSpinBox(minimum=0.1, maximum=60, value=1.0, singleStep=0.5,
                                            decimals=1, suffix=" 秒")
+        self._build_box_settings()
         self.chk_digest = QCheckBox("全流星を1本の動画につなげる")
         self.chk_digest.setToolTip("書き出した動画(まとめた動画があればそちら)を時刻順につなげます "
                                    "(_all_meteors.mp4)")
@@ -498,6 +515,8 @@ class MainWindow(QMainWindow):
         f.addRow(self.chk_still)
         f.addRow(self.chk_combined)
         f.addRow("　静止画の表示時間", self.sp_still_sec)
+        f.addRow(self.chk_box)
+        f.addRow(self.box_panel)
         self.chk_mute = QCheckBox("音声を削除 (無音で書き出す)")
         f.addRow(self.chk_digest)
         f.addRow(self.chk_mute)
@@ -573,7 +592,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidget(w)
         scroll.setWidgetResizable(True)
-        scroll.setMinimumWidth(360)
+        scroll.setMinimumWidth(470)
         return scroll
 
     def _build_right(self) -> QWidget:
@@ -652,6 +671,141 @@ class MainWindow(QMainWindow):
         v.addLayout(h)
         return w
 
+    # ---------- 流星を囲む枠
+    def _build_box_settings(self) -> None:
+        self.chk_box = QCheckBox("静止画の流星を枠で囲む (暗い流星を見つけやすく)")
+        self.chk_box.setToolTip("まとめ動画の静止画に、検出した流星を囲む枠を描きます")
+        self.box_panel = QWidget()
+        f = QFormLayout(self.box_panel)
+        f.setContentsMargins(18, 0, 0, 0)
+        self.chk_box_still = QCheckBox("静止画ファイルにも枠を付ける")
+        self._box_color = QColor(DEFAULT_BOX_COLOR)
+        self.btn_box_color = QPushButton()
+        self.btn_box_color.setToolTip("枠の色を選ぶ")
+        self.btn_box_color.clicked.connect(self._choose_box_color)
+        self.sp_box_opacity = QSpinBox(minimum=5, maximum=100, value=80, suffix=" %")
+        self.sp_box_width = QSpinBox(minimum=0, maximum=60, value=0, suffix=" px")
+        self.sp_box_width.setSpecialValueText("自動")
+        h = QHBoxLayout()
+        h.addWidget(self.sp_box_opacity)
+        h.addWidget(QLabel("太さ"))
+        h.addWidget(self.sp_box_width)
+        f.addRow(self.chk_box_still)
+        f.addRow("色", self.btn_box_color)
+        f.addRow("不透明度", h)
+        h = QHBoxLayout()
+        self.cb_box_fav = QComboBox()
+        self.cb_box_fav.setToolTip("保存しておいた枠の設定を呼び出す")
+        self.cb_box_fav.activated.connect(self._apply_box_favorite)
+        b_add = QPushButton("登録")
+        b_add.setToolTip("今の色・不透明度・太さをお気に入りに登録")
+        b_add.clicked.connect(self._add_box_favorite)
+        b_del = QPushButton("削除")
+        b_del.clicked.connect(self._delete_box_favorite)
+        h.addWidget(self.cb_box_fav, 1)
+        h.addWidget(b_add)
+        h.addWidget(b_del)
+        f.addRow("お気に入り", h)
+        self._box_favorites: list[dict] = []
+        self.chk_box.toggled.connect(self.box_panel.setEnabled)
+        for sig in (self.chk_box.toggled, self.sp_box_opacity.valueChanged,
+                    self.sp_box_width.valueChanged):
+            sig.connect(self._box_changed)
+        self._update_color_button()
+
+    def _update_color_button(self) -> None:
+        c = self._box_color
+        self.btn_box_color.setText(c.name().upper())
+        text = "#000" if c.lightness() > 140 else "#fff"
+        self.btn_box_color.setStyleSheet(f"background:{c.name()}; color:{text}; padding:3px 10px;")
+
+    def _choose_box_color(self) -> None:
+        c = QColorDialog.getColor(self._box_color, self, "枠の色")
+        if c.isValid():
+            self._box_color = c
+            self._update_color_button()
+            self._box_changed()
+
+    def _box_settings(self) -> dict:
+        return {"color": self._box_color.name().upper(),
+                "opacity": self.sp_box_opacity.value() / 100.0,
+                "thickness": self.sp_box_width.value()}
+
+    def _apply_box_settings(self, d: dict) -> None:
+        self._box_color = QColor(d.get("color", DEFAULT_BOX_COLOR))
+        self.sp_box_opacity.setValue(round(float(d.get("opacity", 0.8)) * 100))
+        self.sp_box_width.setValue(int(d.get("thickness", 0)))
+        self._update_color_button()
+        self._box_changed()
+
+    def _box_opts(self) -> dict | None:
+        if not self.chk_box.isChecked():
+            return None
+        return self._box_settings() | {"on_still": self.chk_box_still.isChecked()}
+
+    def _refresh_box_favorites(self, select: int | None = None) -> None:
+        self.cb_box_fav.clear()
+        self.cb_box_fav.addItem("選んでください…")
+        for fav in self._box_favorites:
+            pix = QPixmap(14, 14)
+            pix.fill(QColor(fav["color"]))
+            label = (f"{fav['name']}  ({round(fav['opacity'] * 100)}%"
+                     + (f", {fav['thickness']}px" if fav.get("thickness") else "") + ")")
+            self.cb_box_fav.addItem(QIcon(pix), label)
+        self.cb_box_fav.setCurrentIndex(0 if select is None else select + 1)
+
+    def _apply_box_favorite(self, index: int) -> None:
+        if index >= 1:
+            self._apply_box_settings(self._box_favorites[index - 1])
+
+    def _add_box_favorite(self) -> None:
+        d = self._box_settings()
+        default = f"{d['color']} {round(d['opacity'] * 100)}%"
+        name, ok = QInputDialog.getText(self, "お気に入りに登録", "名前:", text=default)
+        if not ok or not name.strip():
+            return
+        self._box_favorites = [f for f in self._box_favorites if f["name"] != name.strip()]
+        self._box_favorites.append({"name": name.strip()} | d)
+        self._refresh_box_favorites(len(self._box_favorites) - 1)
+        self._save_settings()
+
+    def _delete_box_favorite(self) -> None:
+        i = self.cb_box_fav.currentIndex() - 1
+        if i < 0:
+            return
+        del self._box_favorites[i]
+        self._refresh_box_favorites()
+        self._save_settings()
+
+    def _box_changed(self, *_) -> None:
+        uid = self._current_uid() if hasattr(self, "table") else None
+        if uid is not None:
+            self.view_still.set_image(self._preview_pixmap(self.items[uid]))
+
+    def _preview_pixmap(self, it: Item) -> QPixmap | None:
+        """プレビュー: 枠の設定がオンならその見た目で、オフなら位置の目印として細い枠を描く。"""
+        if it.preview is None or self.info is None:
+            return None
+        pix = it.preview.copy()
+        k = pix.width() / self.info.width
+        if self.chk_box.isChecked():
+            d = self._box_settings()
+            color, alpha = QColor(d["color"]), d["opacity"]
+            x0, y0, x1, y1, t = box_geometry(it.ev.bbox, self.info.width, self.info.height,
+                                             d["thickness"])
+            width = max(1.0, t * k)
+        else:
+            color, alpha = QColor(DEFAULT_BOX_COLOR), 0.9
+            x0, y0, x1, y1, _ = box_geometry(it.ev.bbox, self.info.width, self.info.height)
+            width = 1.5
+        color.setAlphaF(alpha)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(color, width))
+        painter.drawRect(round(x0 * k), round(y0 * k), round((x1 - x0) * k), round((y1 - y0) * k))
+        painter.end()
+        return pix
+
     # ---------- 設定の保存・復元
     def _restore_settings(self) -> None:
         s = self.settings
@@ -670,6 +824,16 @@ class MainWindow(QMainWindow):
         self.chk_mute.setChecked(s.value("mute", "false") == "true")
         self.chk_skip_existing.setChecked(s.value("skip_existing", "false") == "true")
         self.chk_skip_done.setChecked(s.value("skip_done", "true") == "true")
+        self.chk_box.setChecked(s.value("box", "false") == "true")
+        self.box_panel.setEnabled(self.chk_box.isChecked())
+        self.chk_box_still.setChecked(s.value("box_still", "false") == "true")
+        try:
+            self._apply_box_settings(json.loads(str(s.value("box_settings", "{}"))))
+            favs = json.loads(str(s.value("box_favorites", "null")))
+        except ValueError:
+            favs = None
+        self._box_favorites = favs if isinstance(favs, list) else list(DEFAULT_BOX_FAVORITES)
+        self._refresh_box_favorites()
         self.ed_out.setText(str(s.value("outbase", str(DEFAULT_OUTBASE))))
 
     def _save_settings(self) -> None:
@@ -688,6 +852,10 @@ class MainWindow(QMainWindow):
         s.setValue("mute", "true" if self.chk_mute.isChecked() else "false")
         s.setValue("skip_existing", "true" if self.chk_skip_existing.isChecked() else "false")
         s.setValue("skip_done", "true" if self.chk_skip_done.isChecked() else "false")
+        s.setValue("box", "true" if self.chk_box.isChecked() else "false")
+        s.setValue("box_still", "true" if self.chk_box_still.isChecked() else "false")
+        s.setValue("box_settings", json.dumps(self._box_settings()))
+        s.setValue("box_favorites", json.dumps(self._box_favorites, ensure_ascii=False))
         if self.ed_out.text():
             s.setValue("outbase", self.ed_out.text())
 
@@ -894,7 +1062,7 @@ class MainWindow(QMainWindow):
             if cell is not None:
                 cell.setIcon(QIcon(it.thumb))
             if self._current_uid() == uid:
-                self.view_still.set_image(it.preview)
+                self.view_still.set_image(self._preview_pixmap(it))
 
     # ---------- 一覧
     def _rebuild_table(self) -> None:
@@ -966,7 +1134,7 @@ class MainWindow(QMainWindow):
         if uid is None or self.info is None:
             return
         it = self.items[uid]
-        self.view_still.set_image(it.preview, "プレビューを作成中…")
+        self.view_still.set_image(self._preview_pixmap(it), "プレビューを作成中…")
         ev = it.ev
         a = max(0.0, ev.start_sec - self.sp_pre.value())
         b = ev.end_sec + self.sp_post.value()
@@ -1096,7 +1264,7 @@ class MainWindow(QMainWindow):
                 "post": self.sp_post.value(), "timestamp": self.chk_stamp.isChecked(),
                 "combined": self.chk_combined.isChecked(), "still_sec": self.sp_still_sec.value(),
                 "digest": self.chk_digest.isChecked(), "audio": not self.chk_mute.isChecked(),
-                "skip_existing": self.chk_skip_existing.isChecked()}
+                "skip_existing": self.chk_skip_existing.isChecked(), "box": self._box_opts()}
 
     def _detect_params(self) -> DetectParams:
         p = DetectParams(scale=SCALES[self.cb_scale.currentText()], sigma=self.sp_sigma.value(),

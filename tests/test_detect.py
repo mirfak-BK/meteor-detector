@@ -4,6 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from meteor_detector.detect import DetectParams, classify, detect
 from meteor_detector.models import MeteorEvent
@@ -265,3 +266,19 @@ def test_export_cancel_leaves_no_broken_file_and_skip_existing(tmp_path):
     again = export_event(v, ev, out, clip=True, still=True, fmt="png", pre=0.3, post=0.3,
                          skip_existing=True)
     assert again == files and all(f.stat().st_mtime_ns == mtimes[f] for f in files)
+
+
+def test_box_drawn_around_meteor_with_color_and_opacity():
+    from meteor_detector import stamp
+
+    img = np.full((2160, 3840, 3), 0.2, np.float32)
+    bbox = (2488, 1070, 352, 132)
+    out = stamp.draw_box_float(img, bbox, "#FF0000", opacity=0.5, thickness=10)
+    x0, y0, x1, y1, t = stamp.box_geometry(bbox, 3840, 2160, 10)
+    assert t == 10 and x0 < 2488 and y0 < 1070 and x1 > 2488 + 352 and y1 > 1070 + 132
+    edge = out[y0 + 2, (x0 + x1) // 2]                     # 枠の線上
+    assert edge[0] == pytest.approx(0.2 * 0.5 + 1.0 * 0.5, abs=0.02)  # 赤が半分の不透明度で乗る
+    assert edge[1] == pytest.approx(0.1, abs=0.02)
+    assert (out[1150, 2650] == 0.2).all()                  # 枠の内側(流星)はそのまま
+    assert (out[:800] == 0.2).all()                        # 枠から離れた所も変化なし
+    assert img.max() == pytest.approx(0.2)                 # 元画像は変更しない

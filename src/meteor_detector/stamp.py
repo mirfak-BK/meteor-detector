@@ -85,3 +85,49 @@ def apply_float(img: np.ndarray, text: str, font: str | None = None) -> np.ndarr
     roi = out[s.y0:s.y0 + bh, s.x0:s.x0 + bw] * (1.0 - s.box)
     out[s.y0:s.y0 + bh, s.x0:s.x0 + bw] = roi * (1.0 - s.text) + s.text
     return out
+
+
+# ---------------------------------------------------------------- 流星を囲む枠
+DEFAULT_BOX_COLOR = "#FFD200"
+
+
+def parse_color(color: str | tuple) -> tuple[float, float, float]:
+    """'#RRGGBB' または (r, g, b) 0-255 → RGB 0..1。"""
+    if isinstance(color, str):
+        c = color.lstrip("#")
+        if len(c) != 6:
+            raise ValueError(f"色は #RRGGBB で指定してください: {color}")
+        return tuple(int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
+    return tuple(v / 255.0 for v in color)  # type: ignore[return-value]
+
+
+def box_geometry(bbox: tuple[int, int, int, int], width: int, height: int,
+                 thickness: int = 0) -> tuple[int, int, int, int, int]:
+    """流星の範囲 bbox (x, y, w, h) を少し広げた枠 (x0, y0, x1, y1, 線の太さ)。thickness=0 は自動。"""
+    x, y, bw, bh = bbox
+    t = thickness if thickness > 0 else max(2, round(height * 0.003))
+    pad = max(round(height * 0.012), int(0.15 * max(bw, bh))) + t
+    x0, y0 = max(0, x - pad), max(0, y - pad)
+    x1, y1 = min(width - 1, x + bw + pad), min(height - 1, y + bh + pad)
+    return x0, y0, x1, y1, t
+
+
+def draw_box_float(img: np.ndarray, bbox: tuple[int, int, int, int],
+                   color: str | tuple = DEFAULT_BOX_COLOR, opacity: float = 0.8,
+                   thickness: int = 0) -> np.ndarray:
+    """float (0..1) RGB 画像に、流星を囲む枠を半透明で描く(コピーを返す)。"""
+    import cv2
+
+    h, w = img.shape[:2]
+    x0, y0, x1, y1, t = box_geometry(bbox, w, h, thickness)
+    rgb = parse_color(color)
+    # 枠の周辺だけを処理する(4K 全体を合成しない)
+    m = t + 2
+    ya, yb, xa, xb = max(0, y0 - m), min(h, y1 + m + 1), max(0, x0 - m), min(w, x1 + m + 1)
+    mask = np.zeros((yb - ya, xb - xa), np.uint8)
+    cv2.rectangle(mask, (x0 - xa, y0 - ya), (x1 - xa, y1 - ya), 255, t, cv2.LINE_AA)
+    a = mask.astype(np.float32)[..., None] * (float(np.clip(opacity, 0, 1)) / 255.0)
+    out = img.copy()
+    roi = out[ya:yb, xa:xb]
+    out[ya:yb, xa:xb] = roi * (1.0 - a) + np.asarray(rgb, np.float32) * a
+    return out

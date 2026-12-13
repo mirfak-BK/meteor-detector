@@ -205,6 +205,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                  combined: bool = False, still_sec: float = 1.0, audio: bool = True,
                  meta: ClipMeta | None = None, timestamp: bool = True,
                  font: str | None = None, skip_existing: bool = False,
+                 box: dict | None = None,
                  cancel: Callable[[], bool] | None = None, **_ignored) -> list[Path]:
     """1つの流星を書き出す(CLI と GUI 共通)。
 
@@ -214,6 +215,8 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
     audio=False なら動画を無音で書き出す。
     skip_existing=True なら、すでにあるファイルは作り直さない(中断後の続きの書き出し用)。
+    box … 流星を枠で囲む設定 {"color": "#FFD200", "opacity": 0.8, "thickness": 0,
+          "on_still": False}。まとめ動画の静止画に描き、on_still=True なら静止画ファイルにも描く。
     """
     from .still import meteor_over_background, save_image
 
@@ -245,16 +248,21 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
         if stamp_meta is not None:
             img = stamp.apply_float(img, stamp_meta.format_time(event.start_sec), font)
         check()
+    boxed = None
+    if box is not None and img is not None:
+        boxed = stamp.draw_box_float(img, event.bbox, box.get("color", stamp.DEFAULT_BOX_COLOR),
+                                     box.get("opacity", 0.8), int(box.get("thickness", 0)))
     if "still" in todo:
         part = part_path(todo["still"])
         try:
-            save_image(img, part)
+            save_image(boxed if (boxed is not None and box.get("on_still")) else img, part)
         except BaseException:
             part.unlink(missing_ok=True)
             raise
         written.append(_finish(part, todo["still"]))
     if "combined" in todo:
-        lead = cv2.cvtColor((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8),
+        lead_img = boxed if boxed is not None else img
+        lead = cv2.cvtColor((np.clip(lead_img, 0, 1) * 255 + 0.5).astype(np.uint8),
                             cv2.COLOR_RGB2BGR)
         written.append(extract_clip(video, event, todo["combined"], pre, post, meta=stamp_meta,
                                     font=font, lead_still=lead, lead_sec=still_sec, audio=audio,
