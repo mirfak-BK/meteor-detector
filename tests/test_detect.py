@@ -282,3 +282,31 @@ def test_box_drawn_around_meteor_with_color_and_opacity():
     assert (out[1150, 2650] == 0.2).all()                  # 枠の内側(流星)はそのまま
     assert (out[:800] == 0.2).all()                        # 枠から離れた所も変化なし
     assert img.max() == pytest.approx(0.2)                 # 元画像は変更しない
+
+
+def test_ellipse_encloses_meteor_start_and_end():
+    import math
+
+    from meteor_detector import stamp
+    from meteor_detector.models import LineHit
+
+    ev = MeteorEvent(id=1, start_frame=0, end_frame=2, fps=24.0, bbox=(2488, 1070, 352, 130),
+                     peak_brightness=50.0,
+                     hits=[LineHit(0, 2488, 1070, 2600, 1111, 119.0, 40.0),
+                           LineHit(1, 2600, 1111, 2720, 1155, 128.0, 40.0),
+                           LineHit(2, 2720, 1155, 2840, 1200, 128.0, 40.0)])
+    (p1, p2) = ev.endpoints()
+    assert {p1, p2} == {(2488.0, 1070.0), (2840.0, 1200.0)}  # 始点と終点
+    g = stamp.highlight_shape(ev.bbox, ev.endpoints(), 3840, 2160)
+    assert g["angle"] == pytest.approx(math.degrees(math.atan2(130, 352)), abs=0.1)  # 流星の向き
+    img = np.full((2160, 3840, 3), 0.2, np.float32)
+    out = stamp.draw_highlight_float(img, ev.bbox, ev.endpoints(), "#00FF00", 1.0, 8)
+    changed = np.abs(out - img).sum(axis=2) > 0.01
+    for x, y in (p1, p2, (2664, 1135)):        # 始点・終点・中央は楕円の内側(描かれない)
+        assert not changed[int(y), int(x)]
+    (cx, cy), (a, _) = g["center"], g["axes"]
+    ang = math.radians(g["angle"])
+    for s in (1, -1):                           # 長軸の両端の線上は描かれる
+        x, y = cx + s * a * math.cos(ang), cy + s * a * math.sin(ang)
+        assert changed[round(y) - 3:round(y) + 4, round(x) - 3:round(x) + 4].any()
+    assert a > math.dist(p1, p2) / 2            # 始点・終点より外側まで囲む

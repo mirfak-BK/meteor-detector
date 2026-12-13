@@ -45,7 +45,7 @@ def composite(video: Path, start: int, end: int, mode: Mode = "max") -> np.ndarr
 
 def _median_uint8(frames: list[np.ndarray], rows: int = 128) -> np.ndarray:
     """4K でもメモリを食わないよう、行ブロックごとに中央値を取る。"""
-    arr = np.stack(frames)  # (N, H, W, 3) uint8
+    arr = np.stack(frames)  # (枚数, 高さ, 幅, 3) の uint8
     out = np.empty(arr.shape[1:], np.float32)
     for r in range(0, arr.shape[1], rows):
         out[r:r + rows] = np.median(arr[:, r:r + rows], axis=0)

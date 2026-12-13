@@ -215,8 +215,8 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
     audio=False なら動画を無音で書き出す。
     skip_existing=True なら、すでにあるファイルは作り直さない(中断後の続きの書き出し用)。
-    box … 流星を枠で囲む設定 {"color": "#FFD200", "opacity": 0.8, "thickness": 0,
-          "on_still": False}。まとめ動画の静止画に描き、on_still=True なら静止画ファイルにも描く。
+    box … 流星を囲む設定 {"shape": "ellipse"|"rect", "color": "#FFD200", "opacity": 0.8,
+          "thickness": 0, "on_still": False}。楕円は流星の始点・終点を囲む向きで描く。まとめ動画の静止画に描き、on_still=True なら静止画ファイルにも描く。
     """
     from .still import meteor_over_background, save_image
 
@@ -250,8 +250,9 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
         check()
     boxed = None
     if box is not None and img is not None:
-        boxed = stamp.draw_box_float(img, event.bbox, box.get("color", stamp.DEFAULT_BOX_COLOR),
-                                     box.get("opacity", 0.8), int(box.get("thickness", 0)))
+        boxed = stamp.draw_highlight_float(
+            img, event.bbox, event.endpoints(), box.get("color", stamp.DEFAULT_BOX_COLOR),
+            box.get("opacity", 0.8), int(box.get("thickness", 0)), box.get("shape", "ellipse"))
     if "still" in todo:
         part = part_path(todo["still"])
         try:

@@ -35,8 +35,9 @@ uv run meteor-gui
      (`_meteorNNN_combined.mp4`)。音声は静止画の分だけ遅らせて合わせる
    - 「全流星を1本の動画につなげる」: 書き出した動画(まとめた動画があればそちら)を時刻順につなげる
      (`_all_meteors.mp4`)
-   - 「静止画の流星を枠で囲む」: まとめ動画の静止画で、検出した流星を枠で囲む(暗い流星でも場所がわかる)。
-     「静止画ファイルにも枠を付ける」で静止画ファイルにも描く。色・不透明度・太さ(自動/px)を選べ、
+   - 「静止画の流星を囲む」: まとめ動画の静止画で、検出した流星を囲む(暗い流星でも場所がわかる)。
+     形は「楕円」(流星の始点と終点を、流れた向きに沿って囲む。既定)か「四角」。
+     「静止画ファイルにも付ける」で静止画ファイルにも描く。色・不透明度・太さ(自動/px)を選べ、
      よく使う設定は「お気に入り」に登録して呼び出せる。プレビュー(静止画タブ)に枠の見た目がすぐ反映される
    - 「音声を削除」: 書き出す動画を無音にする (コマンドでは `--no-audio`)
 6. **一括処理** (右上の「一括処理」タブ) — 動画やフォルダ(SDカードの `PRIVATE/M4ROOT/CLIP` など)を追加して
@@ -94,7 +95,7 @@ uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP -o ~/Movies/MeteorDete
 uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP --combined --still-sec 2 --digest
 ```
 
-まとめ動画の静止画で流星を枠で囲む(色・不透明度・太さを指定):
+まとめ動画の静止画で流星を囲む(既定は楕円。`--box-shape rect` で四角):
 
 ```bash
 uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP --combined --box --box-color "#5AC8FA" --box-opacity 0.5 --box-width 12

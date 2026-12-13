@@ -49,6 +49,20 @@ class MeteorEvent:
     def extent(self) -> float:
         return (self.bbox[2] ** 2 + self.bbox[3] ** 2) ** 0.5
 
+    def endpoints(self) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """流星の始点と終点(検出した線分の端点のうち最も離れた2点)。線分情報が無ければ None。"""
+        pts = [(h.x1, h.y1) for h in self.hits] + [(h.x2, h.y2) for h in self.hits]
+        if len(pts) < 2:
+            return None
+        best, pair = -1.0, (pts[0], pts[1])
+        for i, a in enumerate(pts):
+            for b in pts[i + 1:]:
+                d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
+                if d > best:
+                    best, pair = d, (a, b)
+        (x1, y1), (x2, y2) = pair
+        return (float(x1), float(y1)), (float(x2), float(y2))
+
     @property
     def n_frames(self) -> int:
         return self.end_frame - self.start_frame + 1

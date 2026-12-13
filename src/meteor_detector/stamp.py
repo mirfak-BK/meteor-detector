@@ -6,6 +6,7 @@ Pillow で文字を描いて OpenCV/numpy で合成する。
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -42,8 +43,8 @@ class Stamp:
 
     x0: int
     y0: int
-    box: np.ndarray   # float32 (h, w, 1)  0..1
-    text: np.ndarray  # float32 (h, w, 1)  0..1
+    box: np.ndarray   # 帯の不透明度 float32 (高さ, 幅, 1) 0〜1
+    text: np.ndarray  # 文字の不透明度 float32 (高さ, 幅, 1) 0〜1
 
 
 def render(text: str, width: int, height: int, font: str | None = None) -> Stamp:
@@ -112,22 +113,76 @@ def box_geometry(bbox: tuple[int, int, int, int], width: int, height: int,
     return x0, y0, x1, y1, t
 
 
-def draw_box_float(img: np.ndarray, bbox: tuple[int, int, int, int],
-                   color: str | tuple = DEFAULT_BOX_COLOR, opacity: float = 0.8,
-                   thickness: int = 0) -> np.ndarray:
-    """float (0..1) RGB 画像に、流星を囲む枠を半透明で描く(コピーを返す)。"""
+def ellipse_geometry(p1: tuple[float, float], p2: tuple[float, float], height: int,
+                     thickness: int = 0) -> tuple[tuple[float, float], tuple[float, float], float, int]:
+    """始点 p1・終点 p2 を囲む、流星の向きに沿った楕円 (中心, (長半径, 短半径), 角度[度], 線の太さ)。"""
+    t = thickness if thickness > 0 else max(2, round(height * 0.003))
+    margin = max(round(height * 0.02), 12) + t
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    half = math.hypot(dx, dy) / 2
+    a = half + margin            # 端点の外側に余白
+    b = max(margin, a * 0.28)    # 細長すぎないように
+    center = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+    return center, (a, b), math.degrees(math.atan2(dy, dx)), t
+
+
+def highlight_shape(bbox: tuple[int, int, int, int],
+                    ends: tuple[tuple[float, float], tuple[float, float]] | None,
+                    width: int, height: int, shape: str = "ellipse", thickness: int = 0) -> dict:
+    """描く形を決める。楕円は始点・終点が分かればその向きに、分からなければ bbox を囲む楕円。"""
+    if shape == "rect":
+        x0, y0, x1, y1, t = box_geometry(bbox, width, height, thickness)
+        return {"shape": "rect", "rect": (x0, y0, x1, y1), "thickness": t}
+    if ends is None:
+        # 向きが分からないときは、範囲 bbox 全体を囲む楕円(四角の外接楕円 + 余白)
+        x, y, bw, bh = bbox
+        t = thickness if thickness > 0 else max(2, round(height * 0.003))
+        margin = max(round(height * 0.02), 12) + t
+        axes = (bw / 2 * math.sqrt(2) + margin, bh / 2 * math.sqrt(2) + margin)
+        return {"shape": "ellipse", "center": (x + bw / 2, y + bh / 2), "axes": axes,
+                "angle": 0.0, "thickness": t}
+    center, axes, angle, t = ellipse_geometry(ends[0], ends[1], height, thickness)
+    return {"shape": "ellipse", "center": center, "axes": axes, "angle": angle, "thickness": t}
+
+
+def draw_highlight_float(img: np.ndarray, bbox: tuple[int, int, int, int],
+                         ends: tuple[tuple[float, float], tuple[float, float]] | None = None,
+                         color: str | tuple = DEFAULT_BOX_COLOR, opacity: float = 0.8,
+                         thickness: int = 0, shape: str = "ellipse") -> np.ndarray:
+    """float (0..1) RGB 画像に、流星を囲む楕円(または四角)を半透明で描く(コピーを返す)。"""
     import cv2
 
     h, w = img.shape[:2]
-    x0, y0, x1, y1, t = box_geometry(bbox, w, h, thickness)
-    rgb = parse_color(color)
-    # 枠の周辺だけを処理する(4K 全体を合成しない)
+    g = highlight_shape(bbox, ends, w, h, shape, thickness)
+    t = g["thickness"]
+    if g["shape"] == "rect":
+        x0, y0, x1, y1 = g["rect"]
+    else:
+        (cx, cy), (a, b), ang = g["center"], g["axes"], g["angle"]
+        r = max(a, b)
+        x0, y0, x1, y1 = int(cx - r), int(cy - r), int(cx + r) + 1, int(cy + r) + 1
     m = t + 2
-    ya, yb, xa, xb = max(0, y0 - m), min(h, y1 + m + 1), max(0, x0 - m), min(w, x1 + m + 1)
+    ya, yb = max(0, y0 - m), min(h, y1 + m + 1)
+    xa, xb = max(0, x0 - m), min(w, x1 + m + 1)
+    if ya >= yb or xa >= xb:
+        return img.copy()
     mask = np.zeros((yb - ya, xb - xa), np.uint8)
-    cv2.rectangle(mask, (x0 - xa, y0 - ya), (x1 - xa, y1 - ya), 255, t, cv2.LINE_AA)
-    a = mask.astype(np.float32)[..., None] * (float(np.clip(opacity, 0, 1)) / 255.0)
+    if g["shape"] == "rect":
+        cv2.rectangle(mask, (x0 - xa, y0 - ya), (x1 - xa, y1 - ya), 255, t, cv2.LINE_AA)
+    else:
+        sh = 4  # 1/16 px 精度で描く
+        c = (round((cx - xa) * 2 ** sh), round((cy - ya) * 2 ** sh))
+        ax = (round(a * 2 ** sh), round(b * 2 ** sh))
+        cv2.ellipse(mask, c, ax, ang, 0, 360, 255, t, cv2.LINE_AA, sh)
+    al = mask.astype(np.float32)[..., None] * (float(np.clip(opacity, 0, 1)) / 255.0)
     out = img.copy()
     roi = out[ya:yb, xa:xb]
-    out[ya:yb, xa:xb] = roi * (1.0 - a) + np.asarray(rgb, np.float32) * a
+    out[ya:yb, xa:xb] = roi * (1.0 - al) + np.asarray(parse_color(color), np.float32) * al
     return out
+
+
+def draw_box_float(img: np.ndarray, bbox: tuple[int, int, int, int],
+                   color: str | tuple = DEFAULT_BOX_COLOR, opacity: float = 0.8,
+                   thickness: int = 0) -> np.ndarray:
+    """四角い枠(互換用)。"""
+    return draw_highlight_float(img, bbox, None, color, opacity, thickness, shape="rect")

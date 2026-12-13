@@ -19,7 +19,18 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QSettings, QSize, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtCore import (
+    QObject,
+    QPointF,
+    QRectF,
+    QSettings,
+    QSize,
+    Qt,
+    QThread,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -82,8 +93,8 @@ from .extract import (
     make_digest,
 )
 from .meta import ClipMeta, load_meta
-from .models import MeteorEvent, load_events, load_json, save_events
-from .stamp import DEFAULT_BOX_COLOR, box_geometry
+from .models import LineHit, MeteorEvent, load_events, load_json, save_events
+from .stamp import DEFAULT_BOX_COLOR, highlight_shape
 from .video import VideoInfo, iter_frames, probe
 
 try:  # 動画プレビュー(環境によっては無いこともある)
@@ -91,7 +102,7 @@ try:  # 動画プレビュー(環境によっては無いこともある)
     from PySide6.QtMultimediaWidgets import QVideoWidget
 
     HAS_MULTIMEDIA = True
-except ImportError:  # pragma: no cover
+except ImportError:  # pragma: no cover  (動画プレビューなしで動かす)
     HAS_MULTIMEDIA = False
 
 APP_NAME = "Meteor Detector"
@@ -102,11 +113,13 @@ REJECT_LABELS = {
     "noise": "除外: ノイズ",
 }
 FORMATS = {"TIFF (16bit)": "tif", "PNG": "png", "JPEG": "jpg"}
+BOX_SHAPES = {"楕円 (始点〜終点を囲む)": "ellipse", "四角": "rect"}
 DEFAULT_BOX_FAVORITES = [
-    {"name": "黄色 (標準)", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
-    {"name": "赤・太め", "color": "#FF3B30", "opacity": 0.7, "thickness": 10},
-    {"name": "水色・控えめ", "color": "#5AC8FA", "opacity": 0.5, "thickness": 0},
-    {"name": "白・細め", "color": "#FFFFFF", "opacity": 0.6, "thickness": 3},
+    {"name": "黄色 (標準)", "shape": "ellipse", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
+    {"name": "赤・太め", "shape": "ellipse", "color": "#FF3B30", "opacity": 0.7, "thickness": 10},
+    {"name": "水色・控えめ", "shape": "ellipse", "color": "#5AC8FA", "opacity": 0.5, "thickness": 0},
+    {"name": "白・細め", "shape": "ellipse", "color": "#FFFFFF", "opacity": 0.6, "thickness": 3},
+    {"name": "黄色の四角", "shape": "rect", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
 ]
 SCALES = {"1/2 (標準)": 0.5, "1/4 (高速)": 0.25, "等倍 (高精度・低速)": 1.0}
 
@@ -192,7 +205,7 @@ class DetectWorker(QObject):
 
 
 class ThumbWorker(QObject):
-    image = Signal(int, object, object)   # uid, thumb, preview
+    image = Signal(int, object, object)   # 項目番号, サムネイル, プレビュー
     finished = Signal()
 
     def __init__(self, info: VideoInfo, items: list[tuple[int, MeteorEvent]]):
@@ -211,7 +224,7 @@ class ThumbWorker(QObject):
             try:
                 thumb, prev = event_images(self.info, ev)
             except Exception as e:  # noqa: BLE001  プレビューが作れなくても続行
-                print(f"preview failed for #{ev.id}: {e}", file=sys.stderr)
+                print(f"#{ev.id} のプレビューを作れませんでした: {e}", file=sys.stderr)
                 continue
             self.image.emit(uid, thumb, prev)
         self.finished.emit()
@@ -673,12 +686,14 @@ class MainWindow(QMainWindow):
 
     # ---------- 流星を囲む枠
     def _build_box_settings(self) -> None:
-        self.chk_box = QCheckBox("静止画の流星を枠で囲む (暗い流星を見つけやすく)")
-        self.chk_box.setToolTip("まとめ動画の静止画に、検出した流星を囲む枠を描きます")
+        self.chk_box = QCheckBox("静止画の流星を囲む (暗い流星を見つけやすく)")
+        self.chk_box.setToolTip("まとめ動画の静止画に、検出した流星を楕円(または四角)で囲みます")
         self.box_panel = QWidget()
         f = QFormLayout(self.box_panel)
         f.setContentsMargins(18, 0, 0, 0)
-        self.chk_box_still = QCheckBox("静止画ファイルにも枠を付ける")
+        self.chk_box_still = QCheckBox("静止画ファイルにも付ける")
+        self.cb_box_shape = QComboBox()
+        self.cb_box_shape.addItems(BOX_SHAPES)
         self._box_color = QColor(DEFAULT_BOX_COLOR)
         self.btn_box_color = QPushButton()
         self.btn_box_color.setToolTip("枠の色を選ぶ")
@@ -691,6 +706,7 @@ class MainWindow(QMainWindow):
         h.addWidget(QLabel("太さ"))
         h.addWidget(self.sp_box_width)
         f.addRow(self.chk_box_still)
+        f.addRow("形", self.cb_box_shape)
         f.addRow("色", self.btn_box_color)
         f.addRow("不透明度", h)
         h = QHBoxLayout()
@@ -709,7 +725,7 @@ class MainWindow(QMainWindow):
         self._box_favorites: list[dict] = []
         self.chk_box.toggled.connect(self.box_panel.setEnabled)
         for sig in (self.chk_box.toggled, self.sp_box_opacity.valueChanged,
-                    self.sp_box_width.valueChanged):
+                    self.sp_box_width.valueChanged, self.cb_box_shape.currentIndexChanged):
             sig.connect(self._box_changed)
         self._update_color_button()
 
@@ -727,12 +743,16 @@ class MainWindow(QMainWindow):
             self._box_changed()
 
     def _box_settings(self) -> dict:
-        return {"color": self._box_color.name().upper(),
+        return {"shape": BOX_SHAPES[self.cb_box_shape.currentText()],
+                "color": self._box_color.name().upper(),
                 "opacity": self.sp_box_opacity.value() / 100.0,
                 "thickness": self.sp_box_width.value()}
 
     def _apply_box_settings(self, d: dict) -> None:
         self._box_color = QColor(d.get("color", DEFAULT_BOX_COLOR))
+        shape = d.get("shape", "ellipse")
+        self.cb_box_shape.setCurrentText(next(k for k, v in BOX_SHAPES.items() if v == shape)
+                                         if shape in BOX_SHAPES.values() else next(iter(BOX_SHAPES)))
         self.sp_box_opacity.setValue(round(float(d.get("opacity", 0.8)) * 100))
         self.sp_box_width.setValue(int(d.get("thickness", 0)))
         self._update_color_button()
@@ -749,7 +769,8 @@ class MainWindow(QMainWindow):
         for fav in self._box_favorites:
             pix = QPixmap(14, 14)
             pix.fill(QColor(fav["color"]))
-            label = (f"{fav['name']}  ({round(fav['opacity'] * 100)}%"
+            mark = "□" if fav.get("shape") == "rect" else "◯"
+            label = (f"{fav['name']}  ({mark} {round(fav['opacity'] * 100)}%"
                      + (f", {fav['thickness']}px" if fav.get("thickness") else "") + ")")
             self.cb_box_fav.addItem(QIcon(pix), label)
         self.cb_box_fav.setCurrentIndex(0 if select is None else select + 1)
@@ -791,18 +812,26 @@ class MainWindow(QMainWindow):
         if self.chk_box.isChecked():
             d = self._box_settings()
             color, alpha = QColor(d["color"]), d["opacity"]
-            x0, y0, x1, y1, t = box_geometry(it.ev.bbox, self.info.width, self.info.height,
-                                             d["thickness"])
-            width = max(1.0, t * k)
-        else:
+            g = highlight_shape(it.ev.bbox, it.ev.endpoints(), self.info.width,
+                                self.info.height, d["shape"], d["thickness"])
+            width = max(1.0, g["thickness"] * k)
+        else:  # 位置の目印として細い楕円
             color, alpha = QColor(DEFAULT_BOX_COLOR), 0.9
-            x0, y0, x1, y1, _ = box_geometry(it.ev.bbox, self.info.width, self.info.height)
+            g = highlight_shape(it.ev.bbox, it.ev.endpoints(), self.info.width,
+                                self.info.height)
             width = 1.5
         color.setAlphaF(alpha)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(color, width))
-        painter.drawRect(round(x0 * k), round(y0 * k), round((x1 - x0) * k), round((y1 - y0) * k))
+        if g["shape"] == "rect":
+            x0, y0, x1, y1 = g["rect"]
+            painter.drawRect(QRectF(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k))
+        else:
+            (cx, cy), (a, b) = g["center"], g["axes"]
+            painter.translate(cx * k, cy * k)
+            painter.rotate(g["angle"])
+            painter.drawEllipse(QPointF(0, 0), a * k, b * k)
         painter.end()
         return pix
 
@@ -1476,7 +1505,7 @@ class MainWindow(QMainWindow):
                       for d in raw.get("rejected", [])]
             for ev in others:
                 ev.bbox = tuple(ev.bbox)
-                ev.hits = []
+                ev.hits = [LineHit(**h) if isinstance(h, dict) else h for h in ev.hits]
         except (OSError, ValueError, KeyError, TypeError) as e:
             QMessageBox.warning(self, APP_NAME, f"読み込めません:\n{e}")
             return
