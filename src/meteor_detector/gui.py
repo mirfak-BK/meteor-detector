@@ -50,15 +50,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import checkpoint as ckpt
 from .batch import (
     DEFAULT_OUTBASE,
+    VideoResult,
     find_videos,
     is_camera_card_path,
     output_dir,
     process_video,
 )
-from .detect import DetectionCancelled, DetectParams, detect
-from .extract import digest_path, digest_segments, export_event, find_font, make_digest
+from .detect import DetectionCancelled, DetectParams, classify, detect, group_hits, resolve_end
+from .extract import (
+    ExportCancelled,
+    digest_path,
+    digest_segments,
+    export_event,
+    find_font,
+    make_digest,
+)
 from .meta import ClipMeta, load_meta
 from .models import MeteorEvent, load_events, load_json, save_events
 from .video import VideoInfo, iter_frames, probe
@@ -139,11 +148,13 @@ class DetectWorker(QObject):
     progress = Signal(int, int)
     finished = Signal(object, object)
     failed = Signal(str)
-    cancelled = Signal()
+    cancelled = Signal(object, object, int)   # 途中までの流星, 除外, 次に処理するフレーム
 
-    def __init__(self, video: Path, params: DetectParams, start: int, end: int | None):
+    def __init__(self, video: Path, params: DetectParams, start: int, end: int | None,
+                 checkpoint: Path | None = None, resume: bool = True):
         super().__init__()
         self.video, self.params, self.start, self.end = video, params, start, end
+        self.checkpoint, self.resume = checkpoint, resume
         self._cancel = False
 
     def cancel(self) -> None:
@@ -153,9 +164,11 @@ class DetectWorker(QObject):
     def run(self) -> None:
         try:
             m, r = detect(self.video, self.params, self.start, self.end,
-                          progress=self.progress.emit, cancel=lambda: self._cancel)
-        except DetectionCancelled:
-            self.cancelled.emit()
+                          progress=self.progress.emit, cancel=lambda: self._cancel,
+                          checkpoint=self.checkpoint, resume=self.resume)
+        except DetectionCancelled as c:
+            pm, pr = classify(group_hits(c.hits, c.fps, self.params), self.params)
+            self.cancelled.emit(pm, pr, c.next_frame or self.start)
         except Exception as e:  # noqa: BLE001
             self.failed.emit(f"{type(e).__name__}: {e}")
         else:
@@ -192,6 +205,7 @@ class ExportWorker(QObject):
     progress = Signal(int, int, str)
     finished = Signal(object)
     failed = Signal(str)
+    cancelled = Signal(object)  # それまでに書き出したファイル
 
     def __init__(self, info: VideoInfo, events: list[MeteorEvent], outdir: Path, opts: dict,
                  meta: ClipMeta | None):
@@ -209,16 +223,19 @@ class ExportWorker(QObject):
             n = len(self.events)
             for i, ev in enumerate(self.events):
                 if self._cancel:
-                    break
+                    raise ExportCancelled()
                 self.progress.emit(i, n, f"#{ev.id} を書き出し中…")
                 written += export_event(self.info.path, ev, self.outdir, meta=self.meta,
-                                        font=find_font(), **self.opts)
-            if self.opts.get("digest") and not self._cancel:
+                                        font=find_font(), cancel=lambda: self._cancel,
+                                        **self.opts)
+            if self.opts.get("digest"):
                 segs = digest_segments(written)
                 if segs:
                     self.progress.emit(n, n, "全流星を1本につなげています…")
                     written.append(make_digest(segs, digest_path(self.outdir, self.info.path)))
             self.progress.emit(n, n, "完了")
+        except ExportCancelled:
+            self.cancelled.emit(written)
         except Exception as e:  # noqa: BLE001
             self.failed.emit(f"{type(e).__name__}: {e}")
         else:
@@ -232,10 +249,10 @@ class BatchWorker(QObject):
     finished = Signal(object)
 
     def __init__(self, videos: list[Path], outbase: Path, params: DetectParams, opts: dict,
-                 clock_offset: float | None):
+                 clock_offset: float | None, skip_done: bool = True):
         super().__init__()
         self.videos, self.outbase, self.params = videos, outbase, params
-        self.opts, self.clock_offset = opts, clock_offset
+        self.opts, self.clock_offset, self.skip_done = opts, clock_offset, skip_done
         self._cancel = False
 
     def cancel(self) -> None:
@@ -251,14 +268,17 @@ class BatchWorker(QObject):
             try:
                 r = process_video(v, self.outbase, self.params, export_opts=self.opts,
                                   clock_offset=self.clock_offset, progress=self.progress.emit,
-                                  cancel=lambda: self._cancel, log=self.log.emit)
+                                  cancel=lambda: self._cancel, log=self.log.emit,
+                                  skip_done=self.skip_done)
                 results.append(r)
-                self.log.emit(f"  → {r.outdir}  ({len(r.files)} ファイル)")
-            except DetectionCancelled:
-                self.log.emit("  中止しました")
+                if not r.skipped:
+                    self.log.emit(f"  → {r.outdir}  ({len(r.files)} ファイル)")
+            except (DetectionCancelled, ExportCancelled):
+                self.log.emit("  中止しました (途中経過は保存済み。もう一度「一括処理を開始」で続きから)")
                 break
             except Exception as e:  # noqa: BLE001  1本の失敗で全体を止めない
                 self.log.emit(f"  エラー: {type(e).__name__}: {e}")
+                results.append(VideoResult(v, error=str(e)))
         self.finished.emit(results)
 
 
@@ -485,9 +505,18 @@ class MainWindow(QMainWindow):
         f.addRow("静止画の形式", self.cb_fmt)
         f.addRow("前の余白", self.sp_pre)
         f.addRow("後の余白", self.sp_post)
+        self.chk_skip_existing = QCheckBox("書き出し済みのファイルは作り直さない")
+        self.chk_skip_existing.setToolTip("中断した書き出しを続きから行うときに使います。"
+                                          "設定を変えて作り直すときはオフにしてください")
+        f.addRow(self.chk_skip_existing)
+        h = QHBoxLayout()
         self.btn_export = QPushButton("チェックした流星を書き出す")
         self.btn_export.clicked.connect(self.start_export)
-        f.addRow(self.btn_export)
+        self.btn_export_cancel = QPushButton("中止")
+        self.btn_export_cancel.clicked.connect(self.cancel_export)
+        h.addWidget(self.btn_export, 3)
+        h.addWidget(self.btn_export_cancel, 1)
+        f.addRow(h)
         self.pb_export = QProgressBar()
         self.lbl_export = QLabel("")
         self.lbl_export.setWordWrap(True)
@@ -514,6 +543,10 @@ class MainWindow(QMainWindow):
             b.clicked.connect(slot)
             h.addWidget(b)
         bv.addLayout(h)
+        self.chk_skip_done = QCheckBox("完了済みの動画はスキップ (中断した一括処理を続きから行う)")
+        self.chk_skip_done.setToolTip("書き出しまで終わった動画は飛ばし、途中の動画は続きから処理します。"
+                                      "設定を変えて全部作り直すときはオフにしてください")
+        bv.addWidget(self.chk_skip_done)
         h = QHBoxLayout()
         self.btn_batch = QPushButton("一括処理を開始")
         self.btn_batch.clicked.connect(self.start_batch)
@@ -635,6 +668,8 @@ class MainWindow(QMainWindow):
         self.sp_still_sec.setEnabled(self.chk_combined.isChecked())
         self.chk_digest.setChecked(s.value("digest", "false") == "true")
         self.chk_mute.setChecked(s.value("mute", "false") == "true")
+        self.chk_skip_existing.setChecked(s.value("skip_existing", "false") == "true")
+        self.chk_skip_done.setChecked(s.value("skip_done", "true") == "true")
         self.ed_out.setText(str(s.value("outbase", str(DEFAULT_OUTBASE))))
 
     def _save_settings(self) -> None:
@@ -651,6 +686,8 @@ class MainWindow(QMainWindow):
         s.setValue("still_sec", self.sp_still_sec.value())
         s.setValue("digest", "true" if self.chk_digest.isChecked() else "false")
         s.setValue("mute", "true" if self.chk_mute.isChecked() else "false")
+        s.setValue("skip_existing", "true" if self.chk_skip_existing.isChecked() else "false")
+        s.setValue("skip_done", "true" if self.chk_skip_done.isChecked() else "false")
         if self.ed_out.text():
             s.setValue("outbase", self.ed_out.text())
 
@@ -730,7 +767,19 @@ class MainWindow(QMainWindow):
             return
         p = self._detect_params()
         fps = self.info.fps
-        w = DetectWorker(self.info.path, p, int(t0 * fps), int(t1 * fps) if t1 else None)
+        start, end = int(t0 * fps), int(t1 * fps) if t1 else None
+        # 途中経過の保存先(出力フォルダが使えないときは保存しない)
+        cp = None
+        if not is_camera_card_path(self._outbase()):
+            cp = ckpt.checkpoint_path(self._video_outdir(), self.info.path)
+        resume = True
+        if cp is not None and (r := ckpt.load(cp, self.info.path, p, start,
+                                              resolve_end(self.info.path, end))):
+            answer = self._ask_resume(fmt_pos(r[0] / fps))
+            if answer is None:
+                return
+            resume = answer == "resume"
+        w = DetectWorker(self.info.path, p, start, end, checkpoint=cp, resume=resume)
         w.progress.connect(self._detect_progress)
         w.finished.connect(self._detect_done)
         w.failed.connect(self._detect_failed)
@@ -743,6 +792,22 @@ class MainWindow(QMainWindow):
         self._save_settings()
         self._run(w, w.finished, w.failed, w.cancelled)
         self._update_enabled()
+
+    def _ask_resume(self, pos: str) -> str | None:
+        """'resume' / 'new' / None(キャンセル)。"""
+        box = QMessageBox(QMessageBox.Icon.Question, APP_NAME,
+                          f"前回、この動画を同じ設定で {pos} まで検出して中断しています。\n"
+                          "続きから再開しますか?", parent=self)
+        b_resume = box.addButton("続きから再開", QMessageBox.ButtonRole.AcceptRole)
+        b_new = box.addButton("最初から検出", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(b_resume)
+        box.exec()
+        if box.clickedButton() is b_resume:
+            return "resume"
+        if box.clickedButton() is b_new:
+            return "new"
+        return None
 
     def cancel_detect(self) -> None:
         if self._detect_worker is not None:
@@ -784,10 +849,18 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, APP_NAME, f"検出に失敗しました:\n{msg}")
         self._update_enabled()
 
-    @Slot()
-    def _detect_cancelled(self) -> None:
+    @Slot(object, object, int)
+    def _detect_cancelled(self, meteors: list, rejected: list, next_frame: int) -> None:
+        """中止: それまでに見つかった候補を一覧に出す(途中経過は保存済み)。"""
         self._detect_worker = None
-        self.lbl_detect.setText("中止しました")
+        pos = fmt_pos(next_frame / self.info.fps) if self.info else ""
+        self.items = sorted([Item(e, True) for e in meteors] + [Item(e, False) for e in rejected],
+                            key=lambda it: it.ev.start_frame)
+        self.lbl_detect.setText(f"中止: {pos} まで検出 (流星 {len(meteors)} 件)。"
+                                "「検出開始」で続きから再開できます")
+        self.lbl_detect.setWordWrap(True)
+        self._rebuild_table()
+        self._start_thumbs()
         self._update_enabled()
 
     # ---------- サムネイル
@@ -1022,7 +1095,8 @@ class MainWindow(QMainWindow):
                 "fmt": FORMATS[self.cb_fmt.currentText()], "pre": self.sp_pre.value(),
                 "post": self.sp_post.value(), "timestamp": self.chk_stamp.isChecked(),
                 "combined": self.chk_combined.isChecked(), "still_sec": self.sp_still_sec.value(),
-                "digest": self.chk_digest.isChecked(), "audio": not self.chk_mute.isChecked()}
+                "digest": self.chk_digest.isChecked(), "audio": not self.chk_mute.isChecked(),
+                "skip_existing": self.chk_skip_existing.isChecked()}
 
     def _detect_params(self) -> DetectParams:
         p = DetectParams(scale=SCALES[self.cb_scale.currentText()], sigma=self.sp_sigma.value(),
@@ -1062,9 +1136,11 @@ class MainWindow(QMainWindow):
         w.progress.connect(self._export_progress)
         w.finished.connect(self._export_done)
         w.failed.connect(self._export_failed)
+        w.cancelled.connect(self._export_cancelled)
         self._export_worker = w
         self._t_export = time.monotonic()
-        self._run(w, w.finished, w.failed)
+        self.lbl_export.setText("書き出し中…")
+        self._run(w, w.finished, w.failed, w.cancelled)
         self._update_enabled()
 
     @Slot(int, int, str)
@@ -1079,6 +1155,20 @@ class MainWindow(QMainWindow):
         outdir = self._export_outdir
         self.lbl_export.setText(f"{len(files)} ファイルを書き出しました "
                                 f"({time.monotonic() - self._t_export:.0f} 秒)<br>{outdir}")
+        self._update_enabled()
+
+    @Slot(str)
+    def cancel_export(self) -> None:
+        if self._export_worker is not None:
+            self._export_worker.cancel()
+            self.lbl_export.setText("中止しています…")
+
+    @Slot(object)
+    def _export_cancelled(self, files: list[Path]) -> None:
+        self._export_worker = None
+        self.lbl_export.setText(f"中止しました ({len(files)} ファイルは書き出し済み)。<br>"
+                                "続きは「書き出し済みのファイルは作り直さない」をオンにして"
+                                "もう一度書き出してください")
         self._update_enabled()
 
     @Slot(str)
@@ -1128,7 +1218,8 @@ class MainWindow(QMainWindow):
             return
         self._save_settings()
         offset = self.sp_offset.value() if self.chk_clock.isChecked() else None
-        w = BatchWorker(videos, base, self._detect_params(), self._export_opts(), offset)
+        w = BatchWorker(videos, base, self._detect_params(), self._export_opts(), offset,
+                        skip_done=self.chk_skip_done.isChecked())
         w.file_started.connect(self._batch_file_started)
         w.progress.connect(self._batch_progress)
         w.log.connect(self.log_batch.appendPlainText)
@@ -1165,12 +1256,19 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _batch_done(self, results: list) -> None:
         self._batch_worker = None
-        n_m = sum(r.n_meteors for r in results)
-        n_f = sum(len(r.files) for r in results)
+        n_err = sum(1 for r in results if r.error)
+        done = [r for r in results if not r.skipped and not r.error]
+        n_skip = sum(1 for r in results if r.skipped)
+        n_m = sum(r.n_meteors for r in done)
+        n_f = sum(len(r.files) for r in done)
         el = time.monotonic() - self._t_start
-        self.pb_batch_files.setValue(self.pb_batch_files.maximum() if results else 0)
-        self.lbl_batch.setText(f"完了: {len(results)} 本 / 流星 {n_m} 件 / {n_f} ファイル "
-                               f"({fmt_pos(el)[:-3]})")
+        total = self.pb_batch_files.maximum()
+        self.pb_batch_files.setValue(len(results))
+        head = "完了" if len(results) == total else f"中止 ({len(results)}/{total} 本まで)"
+        self.lbl_batch.setText(f"{head}: 処理 {len(done)} 本 / 流星 {n_m} 件 / {n_f} ファイル"
+                               + (f" / スキップ {n_skip} 本" if n_skip else "")
+                               + (f" / エラー {n_err} 本" if n_err else "")
+                               + f" ({fmt_pos(el)[:-3]})")
         self.log_batch.appendPlainText(self.lbl_batch.text())
         self._update_enabled()
 
@@ -1250,6 +1348,7 @@ class MainWindow(QMainWindow):
         self.btn_export.setEnabled(has_video and not busy
                                    and any(it.checked for it in self.items))
         self.btn_batch.setEnabled(not busy and self.list_batch.count() > 0)
+        self.btn_export_cancel.setEnabled(busy_e)
         self.btn_batch_cancel.setEnabled(busy_b)
         has_meta = self.meta is not None
         # 動画未選択でも、一括処理用に補正値・時刻表示の設定はできるようにする

@@ -68,12 +68,14 @@ def _dump(e: MeteorEvent, clip_start: datetime | None) -> dict:
 
 def save_events(events: list[MeteorEvent], path: Path, video: str,
                 rejected: list[MeteorEvent] | None = None,
-                clip_start: datetime | None = None, clock_offset: float = 0.0) -> None:
+                clip_start: datetime | None = None, clock_offset: float = 0.0,
+                extra: dict | None = None) -> None:
     """clip_start(補正済みの録画開始時刻)があれば各イベントに撮影時刻 start_time を付ける。"""
     data: dict = {"video": video}
     if clip_start is not None:
         data["recording_start"] = clip_start.isoformat(timespec="milliseconds")
         data["clock_offset"] = clock_offset
+    data.update(extra or {})
     data["events"] = [_dump(e, clip_start) for e in events]
     if rejected:
         data["rejected"] = [_dump(e, clip_start) for e in rejected]
@@ -94,3 +96,20 @@ def load_events(path: Path) -> tuple[str, list[MeteorEvent]]:
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_json(path: Path) -> dict:
+    """読めなければ空の dict。"""
+    try:
+        return load_json(path)
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_completed(path: Path) -> None:
+    """一括処理で、この動画の書き出しまで終わったことを記録する。"""
+    data = load_json(path)
+    data["completed"] = True
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)

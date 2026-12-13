@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,12 +21,20 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
+from . import checkpoint as ckpt
 from .models import LineHit, MeteorEvent
 from .video import iter_frames, probe
 
 
 class DetectionCancelled(Exception):
-    """ユーザーが検出を中止した。"""
+    """ユーザーが検出を中止した。それまでの検出線分 hits と、次に処理するフレームを持つ。"""
+
+    def __init__(self, hits: list[LineHit] | None = None, fps: float = 0.0,
+                 next_frame: int | None = None):
+        super().__init__("検出を中止しました")
+        self.hits = hits or []
+        self.fps = fps
+        self.next_frame = next_frame
 
 
 ProgressFn = Callable[[int, int], None]   # (処理済みフレーム数, 全フレーム数)
@@ -81,17 +90,28 @@ def detect_lines(diff: np.ndarray, p: DetectParams) -> list[tuple[int, int, int,
 def detect(video: Path, params: DetectParams | None = None,
            start: int = 0, end: int | None = None,
            progress: ProgressFn | None = None, cancel: CancelFn | None = None,
+           checkpoint: Path | None = None, resume: bool = True,
            ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
-    """(流星, 除外された候補) を返す。"""
+    """(流星, 除外された候補) を返す。checkpoint を渡すと途中経過を保存・再開する。"""
     p = params or DetectParams()
-    hits, fps = detect_hits(video, p, start, end, progress, cancel)
+    hits, fps = detect_hits(video, p, start, end, progress, cancel, checkpoint, resume)
     return classify(group_hits(hits, fps, p), p)
+
+
+def resolve_end(video: Path, end: int | None) -> int:
+    n = probe(video).frame_count
+    return min(end, n) if end else n
 
 
 def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = None,
                 progress: ProgressFn | None = None, cancel: CancelFn | None = None,
-                ) -> tuple[list[LineHit], float]:
-    """フレームごとの線分検出のみ(重い処理)。progress 未指定ならコンソールに進捗表示。"""
+                checkpoint: Path | None = None, resume: bool = True,
+                save_every: float = 60.0) -> tuple[list[LineHit], float]:
+    """フレームごとの線分検出のみ(重い処理)。progress 未指定ならコンソールに進捗表示。
+
+    checkpoint を渡すと save_every 秒ごと・中止時・Ctrl+C 時に途中経過を保存し、
+    resume=True なら一致する途中経過から続きを検出する。最後まで終われば途中経過は消す。
+    """
     info = probe(video)
     inv = 1.0 / p.scale
 
@@ -103,33 +123,54 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = 
         mask = cv2.resize(m, (int(info.width * p.scale), int(info.height * p.scale)))
 
     hits: list[LineHit] = []
-    prev = None
     end = min(end, info.frame_count) if end else info.frame_count
     total = max(0, end - start)
-    frames = iter_frames(video, start, end)
+    first = start  # このフレームから検出する(再開時は途中から)
+    if (checkpoint is not None and resume
+            and (r := ckpt.load(checkpoint, video, p, start, end)) is not None):
+        first, hits = r
+    # 再開時は直前のフレームを「前フレーム」として読むため 1 つ前から読む
+    read_from = max(start, first - 1)
+    frames = iter_frames(video, read_from, end)
     if progress is None:
-        frames = tqdm(frames, total=total, unit="f", desc="detect")
-    for idx, frame in frames:
-        if cancel is not None and cancel():
-            raise DetectionCancelled()
-        if progress is not None and (idx - start) % 12 == 0:
-            progress(idx - start, total)
-        cur = _prep(frame, p)
-        if prev is not None:
-            diff = cv2.subtract(cur, prev)  # 増光した画素のみ残る
-            if mask is not None:
-                diff = cv2.bitwise_and(diff, mask)
-            for x1, y1, x2, y2 in detect_lines(diff, p):
-                X1, Y1, X2, Y2 = (int(v * inv) for v in (x1, y1, x2, y2))
-                length = math.hypot(X2 - X1, Y2 - Y1)
-                if length < p.min_line:
-                    continue
-                lm = np.zeros_like(diff)
-                cv2.line(lm, (x1, y1), (x2, y2), 255, 2)
-                bright = float(cv2.mean(diff, mask=lm)[0])
-                hits.append(LineHit(idx, X1, Y1, X2, Y2, length, bright))
-        prev = cur
+        frames = tqdm(frames, total=total, initial=read_from - start, unit="f", desc="detect")
+    prev = None
+    next_frame = first
+    last_save = time.monotonic()
+    try:
+        for idx, frame in frames:
+            if cancel is not None and cancel():
+                raise DetectionCancelled()
+            if progress is not None and (idx - start) % 12 == 0:
+                progress(idx - start, total)
+            cur = _prep(frame, p)
+            if prev is not None:
+                diff = cv2.subtract(cur, prev)  # 増光した画素のみ残る
+                if mask is not None:
+                    diff = cv2.bitwise_and(diff, mask)
+                for x1, y1, x2, y2 in detect_lines(diff, p):
+                    X1, Y1, X2, Y2 = (int(v * inv) for v in (x1, y1, x2, y2))
+                    length = math.hypot(X2 - X1, Y2 - Y1)
+                    if length < p.min_line:
+                        continue
+                    lm = np.zeros_like(diff)
+                    cv2.line(lm, (x1, y1), (x2, y2), 255, 2)
+                    bright = float(cv2.mean(diff, mask=lm)[0])
+                    hits.append(LineHit(idx, X1, Y1, X2, Y2, length, bright))
+            prev = cur
+            next_frame = idx + 1
+            if checkpoint is not None and time.monotonic() - last_save >= save_every:
+                ckpt.save(checkpoint, video, p, start, end, next_frame, hits)
+                last_save = time.monotonic()
+    except (DetectionCancelled, KeyboardInterrupt) as e:
+        if checkpoint is not None and next_frame > start:
+            ckpt.save(checkpoint, video, p, start, end, next_frame, hits)
+        if isinstance(e, DetectionCancelled):
+            raise DetectionCancelled(hits, info.fps, next_frame) from None
+        raise
 
+    if checkpoint is not None:
+        ckpt.clear(checkpoint)
     if progress is not None:
         progress(total, total)
     return hits, info.fps

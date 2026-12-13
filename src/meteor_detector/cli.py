@@ -4,6 +4,7 @@ from pathlib import Path
 
 import click
 
+from . import checkpoint as ckpt
 from .detect import DetectParams, detect
 from .extract import digest_path, digest_segments, export_event, make_digest
 from .meta import ClipMeta, load_meta
@@ -84,16 +85,23 @@ def info_cmd(video: Path) -> None:
 @click.option("-o", "--out", type=click.Path(path_type=Path), help="出力JSON")
 @_detect_options
 @_clock_options
+@click.option("--resume/--no-resume", default=True, show_default=True,
+              help="前回中断した検出があれば続きから再開")
 def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
-               clock_offset=None, true_time=None, at_sec=None) -> None:
-    """流星候補を検出して JSON に保存。"""
+               clock_offset=None, true_time=None, at_sec=None, resume=True) -> None:
+    """流星候補を検出して JSON に保存。Ctrl+C で中断しても、同じコマンドで続きから再開できる。"""
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line,
                      max_frames=max_frames, mask=mask)
     fps = probe(video).fps
-    events, rejected = detect(video, p, start=int(t0 * fps),
-                              end=int(t1 * fps) if t1 else None)
     out = out or Path("output") / f"{video.stem}_events.json"
     out.parent.mkdir(parents=True, exist_ok=True)
+    cp = ckpt.checkpoint_path(out.parent, video)
+    try:
+        events, rejected = detect(video, p, start=int(t0 * fps),
+                                  end=int(t1 * fps) if t1 else None,
+                                  checkpoint=cp, resume=resume)
+    except KeyboardInterrupt:
+        raise click.ClickException("中断しました。同じコマンドをもう一度実行すると続きから再開します") from None
     meta = load_meta(video)
     _apply_clock(meta, clock_offset, true_time, at_sec)
     save_events(events, out, str(video.resolve()), rejected,
@@ -128,11 +136,13 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
 @click.option("--audio/--no-audio", default=True, show_default=True,
               help="動画に音声を入れる (--no-audio で無音)")
+@click.option("--skip-existing", is_flag=True,
+              help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @_clock_options
 def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
-                combined=False, still_sec=1.0, digest=False, audio=True,
+                combined=False, still_sec=1.0, digest=False, audio=True, skip_existing=False,
                 clock_offset=None, true_time=None, at_sec=None) -> None:
     """検出結果からクリップと静止画を書き出す。
 
@@ -156,7 +166,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
     for e in events:
         files = export_event(video, e, outdir, clip=True, still=still, fmt=fmt, pre=pre,
                              post=post, copy=copy, combined=combined, still_sec=still_sec,
-                             audio=audio,
+                             audio=audio, skip_existing=skip_existing,
                              meta=meta, timestamp=timestamp, font=font)
         written += files
         click.echo(f"#{e.id} → " + ", ".join(f.name for f in files))
@@ -184,11 +194,19 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
 @click.option("--audio/--no-audio", default=True, show_default=True,
               help="動画に音声を入れる (--no-audio で無音)")
+@click.option("--skip-existing", is_flag=True,
+              help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
+@click.option("--skip-done/--no-skip-done", default=True, show_default=True,
+              help="前回、書き出しまで終わった動画は飛ばす")
 def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, clip, still, fmt,
-              pre, post, combined, still_sec, audio, digest) -> None:
-    """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。"""
+              pre, post, combined, still_sec, audio, skip_existing, digest, skip_done) -> None:
+    """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。
+
+    Ctrl+C で中断しても、同じコマンドで続きから再開する(終わった動画は飛ばし、
+    途中の動画は検出の途中経過・未作成のファイルから続ける)。
+    """
     from .batch import DEFAULT_OUTBASE, find_videos, is_camera_card_path, process_video
 
     outbase = (outbase or DEFAULT_OUTBASE).expanduser()
@@ -201,19 +219,23 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, c
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line)
     opts = {"clip": clip, "still": still, "fmt": fmt, "pre": pre, "post": post,
             "timestamp": timestamp, "combined": combined, "still_sec": still_sec,
-            "digest": digest, "audio": audio}
+            "digest": digest, "audio": audio, "skip_existing": skip_existing}
     total_m, errors = 0, 0
     for i, v in enumerate(videos, 1):
         click.echo(f"[{i}/{len(videos)}] {v}")
         try:
             r = process_video(v, outbase, p, export_opts=opts, clock_offset=clock_offset,
-                              log=click.echo)
+                              log=click.echo, skip_done=skip_done)
+        except KeyboardInterrupt:
+            raise click.ClickException(
+                "中断しました。同じコマンドをもう一度実行すると続きから再開します") from None
         except Exception as e:  # noqa: BLE001  1本の失敗で全体を止めない
             errors += 1
             click.echo(f"  エラー: {e}", err=True)
             continue
         total_m += r.n_meteors
-        click.echo(f"  → {r.outdir} ({len(r.files)} ファイル)")
+        if not r.skipped:
+            click.echo(f"  → {r.outdir} ({len(r.files)} ファイル)")
     click.echo(f"完了: 流星 {total_m} 件" + (f"、エラー {errors} 本" if errors else ""))
 
 
@@ -248,20 +270,23 @@ def still_cmd(video, start, end, mode, out) -> None:
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
 @click.option("--audio/--no-audio", default=True, show_default=True,
               help="動画に音声を入れる (--no-audio で無音)")
+@click.option("--skip-existing", is_flag=True,
+              help="すでにある書き出しファイルは作り直さない(中断後の続き用)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.pass_context
 def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1,
             clock_offset, true_time, at_sec, timestamp, combined, still_sec, audio,
-            digest) -> None:
+            skip_existing, digest) -> None:
     """検出 → 切り出し → 静止画 を一括実行。"""
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
                min_line=min_line, max_frames=max_frames, mask=mask, t0=t0, t1=t1,
-               clock_offset=clock_offset, true_time=true_time, at_sec=at_sec)
+               clock_offset=clock_offset, true_time=true_time, at_sec=at_sec, resume=True)
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
                copy=False, still=True, fmt="tif", timestamp=timestamp, font=None,
-               combined=combined, still_sec=still_sec, digest=digest, audio=audio)
+               combined=combined, still_sec=still_sec, digest=digest, audio=audio,
+               skip_existing=skip_existing)
 
 
 if __name__ == "__main__":

@@ -195,3 +195,73 @@ def test_audio_on_off(tmp_path):
                                  still_sec=0.3, meta=m, audio=audio)
             for f in files:
                 assert streams(f) == expect, (f.name, audio)
+
+
+def test_detection_resume_matches_full_run(tmp_path):
+    import pytest
+
+    from meteor_detector.detect import DetectionCancelled, detect_hits
+
+    v = tmp_path / "C0003.avi"
+    make_video(v, n=80, meteor=range(40, 46))
+    p = DetectParams(scale=1.0)
+    full, _ = detect_hits(v, p, progress=lambda a, b: None)
+    cp = tmp_path / "C0003_detect_progress.json"
+    calls = {"n": 0}
+
+    def cancel():
+        calls["n"] += 1
+        return calls["n"] > 42  # 流星の途中で中止
+
+    with pytest.raises(DetectionCancelled) as ei:
+        detect_hits(v, p, progress=lambda a, b: None, cancel=cancel, checkpoint=cp)
+    assert ei.value.next_frame == 42 and cp.exists()
+    seen: list[int] = []
+    resumed, _ = detect_hits(v, p, progress=lambda a, b: seen.append(a), checkpoint=cp)
+    assert seen[0] > 40 and not cp.exists()  # 途中から再開し、終われば途中経過は消える
+
+    def key(h):
+        return (h.frame, h.x1, h.y1, h.x2, h.y2)
+
+    assert sorted(map(key, full)) == sorted(map(key, resumed))
+    # 設定が違えば再開しない
+    from meteor_detector import checkpoint as ckpt
+
+    ckpt.save(cp, v, p, 0, 80, 42, [])
+    assert ckpt.load(cp, v, DetectParams(scale=1.0, sigma=5.0), 0, 80) is None
+
+
+def test_export_cancel_leaves_no_broken_file_and_skip_existing(tmp_path):
+    import shutil
+
+    import pytest
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg がありません")
+    from meteor_detector.extract import ExportCancelled, export_event
+
+    v = tmp_path / "C0004.avi"
+    make_video(v)
+    ev = MeteorEvent(id=1, start_frame=15, end_frame=19, fps=30.0, bbox=(100, 80, 300, 150),
+                     peak_brightness=50.0)
+    out = tmp_path / "out"
+    calls = {"n": 0}
+
+    def cancel():
+        calls["n"] += 1
+        return calls["n"] > 5  # 動画を書いている途中で中止
+
+    from datetime import datetime
+
+    from meteor_detector.meta import ClipMeta
+
+    meta = ClipMeta(xml=None, start=datetime.fromisoformat("2026-12-12T22:41:50+09:00"))
+    with pytest.raises(ExportCancelled):  # 時刻入りはフレームごとに書くので途中で止められる
+        export_event(v, ev, out, clip=True, still=True, pre=0.3, post=0.3, meta=meta,
+                     cancel=cancel, fmt="png")
+    assert list(out.iterdir()) == []  # 書きかけ(.part)も完成品も残らない
+    files = export_event(v, ev, out, clip=True, still=True, fmt="png", pre=0.3, post=0.3)
+    mtimes = {f: f.stat().st_mtime_ns for f in files}
+    again = export_event(v, ev, out, clip=True, still=True, fmt="png", pre=0.3, post=0.3,
+                         skip_existing=True)
+    assert again == files and all(f.stat().st_mtime_ns == mtimes[f] for f in files)
