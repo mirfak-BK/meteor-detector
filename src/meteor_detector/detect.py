@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,14 @@ from tqdm import tqdm
 
 from .models import LineHit, MeteorEvent
 from .video import iter_frames, probe
+
+
+class DetectionCancelled(Exception):
+    """ユーザーが検出を中止した。"""
+
+
+ProgressFn = Callable[[int, int], None]   # (処理済みフレーム数, 全フレーム数)
+CancelFn = Callable[[], bool]
 
 
 @dataclass
@@ -70,16 +79,19 @@ def detect_lines(diff: np.ndarray, p: DetectParams) -> list[tuple[int, int, int,
 
 
 def detect(video: Path, params: DetectParams | None = None,
-           start: int = 0, end: int | None = None) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
+           start: int = 0, end: int | None = None,
+           progress: ProgressFn | None = None, cancel: CancelFn | None = None,
+           ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
     """(流星, 除外された候補) を返す。"""
     p = params or DetectParams()
-    hits, fps = detect_hits(video, p, start, end)
+    hits, fps = detect_hits(video, p, start, end, progress, cancel)
     return classify(group_hits(hits, fps, p), p)
 
 
-def detect_hits(video: Path, p: DetectParams, start: int = 0,
-                end: int | None = None) -> tuple[list[LineHit], float]:
-    """フレームごとの線分検出のみ(重い処理)。"""
+def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = None,
+                progress: ProgressFn | None = None, cancel: CancelFn | None = None,
+                ) -> tuple[list[LineHit], float]:
+    """フレームごとの線分検出のみ(重い処理)。progress 未指定ならコンソールに進捗表示。"""
     info = probe(video)
     inv = 1.0 / p.scale
 
@@ -92,8 +104,16 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0,
 
     hits: list[LineHit] = []
     prev = None
-    total = max(0, (end or info.frame_count) - start)
-    for idx, frame in tqdm(iter_frames(video, start, end), total=total, unit="f", desc="detect"):
+    end = min(end, info.frame_count) if end else info.frame_count
+    total = max(0, end - start)
+    frames = iter_frames(video, start, end)
+    if progress is None:
+        frames = tqdm(frames, total=total, unit="f", desc="detect")
+    for idx, frame in frames:
+        if cancel is not None and cancel():
+            raise DetectionCancelled()
+        if progress is not None and (idx - start) % 12 == 0:
+            progress(idx - start, total)
         cur = _prep(frame, p)
         if prev is not None:
             diff = cv2.subtract(cur, prev)  # 増光した画素のみ残る
@@ -110,6 +130,8 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0,
                 hits.append(LineHit(idx, X1, Y1, X2, Y2, length, bright))
         prev = cur
 
+    if progress is not None:
+        progress(total, total)
     return hits, info.fps
 
 

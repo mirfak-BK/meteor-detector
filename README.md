@@ -15,7 +15,28 @@ cd ~/Documents/"Claud Code"/meteor-detector
 
 uv・ffmpeg を Homebrew で入れ、`.venv` を作成します。
 
-## 使い方
+## アプリ(GUI)
+
+```bash
+uv run meteor-gui
+```
+または Finder で `MeteorDetector.command` をダブルクリック。
+
+1. **動画を開く** — 同じフォルダのサイドカーXML(`C0085M01.XML` 等)から撮影時刻を自動で読み込み
+2. **検出** — 範囲(例 `3:00`〜`15:30`)・感度・解析解像度を設定して「検出開始」。進捗と残り時間を表示、途中で中止可
+3. **確認・取捨** — 一覧のサムネイル・比較明プレビュー・動画プレビュー(前後をくり返し再生)で確認し、
+   書き出す流星にチェック。「除外された候補も表示」で見逃しを拾い直せる
+4. **カメラ時計の補正** — ずれを秒で入力するか、ある瞬間(動画位置)の正しい時刻を入れて「計算」
+5. **書き出し** — 出力フォルダ・クリップ/静止画・**撮影時刻の表示オン/オフ**・形式・前後の余白を選んで書き出し。
+   出力先は「出力フォルダ / 撮影日_ファイル名」(既定の出力フォルダは `~/Movies/MeteorDetector`)。
+   検出結果(JSON)も保存され、メニュー「検出結果を開く」で続きから作業できる
+   - 「検出後、確認せずにすべて書き出す」をオンにすると、検出が終わり次第自動で書き出す
+6. **一括処理** (右上の「一括処理」タブ) — 動画やフォルダ(SDカードの `PRIVATE/M4ROOT/CLIP` など)を追加して
+   「一括処理を開始」。全動画を確認なしで検出→書き出し。時計補正を有効にしていれば全動画に適用
+
+SDカードから直接読み込めますが、SDカード上(PRIVATE・DCIM 等)には書き出しません。
+
+## コマンドラインでの使い方
 
 ```bash
 uv run meteor info  samples/night.mp4
@@ -28,16 +49,42 @@ uv run meteor still samples/night.mp4 --start 120 --end 125 --mode max -o output
 主な検出パラメータ: `--sigma`(感度。下げると敏感)、`--min-line`(最小線分長)、
 `--max-frames`(長時間の光跡=衛星/航空機を除外)、`--mask`(地上風景を黒にしたマスク画像)。
 
+## 撮影時刻の表示
+
+動画と同じフォルダにサイドカーXML(Sony: `C0085M01.XML` など)があれば、
+切り出し動画の画面下部に撮影時刻(例: `2026-12-12 22:44:54.18 JST`)を1フレームごとに焼き込みます
+(Homebrew 版 ffmpeg には drawtext が無いことがあるため、文字は Python 側で描画)。
+時刻は XML の `CreationDate`(録画開始, 秒精度)+ フレーム経過時間で計算します。
+検出結果 JSON にも各流星の `start_time` が入ります。
+表示しない場合は `--no-timestamp`、フォント変更は `--font /path/to/font.ttf`。
+
+複数の動画・SDカードをまとめて処理(確認なし):
+
+```bash
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP -o ~/Movies/MeteorDetector --clock-offset 12.3
+```
+
+カメラの時計がずれている場合:
+
+```bash
+uv run meteor run 動画.MP4 --clock-offset 12.3                  # 正しい時刻 = カメラ時刻 + 12.3 秒
+uv run meteor run 動画.MP4 --true-time 22:45:06.50 --at 184.18  # 動画 184.18 秒の時点の正しい時刻から計算
+```
+
 ## 構成
 
 ```
 src/meteor_detector/
+  gui.py      デスクトップアプリ (meteor-gui)
+  batch.py    一括処理 (動画探索・出力先・検出→書き出し)
+  stamp.py    撮影時刻の描画 (ffmpeg の drawtext を使わない)
   cli.py      コマンドライン (meteor ...)
   video.py    動画読み込み
   detect.py   流星検出(増光差分 → 閾値 → ハフ変換 → イベント統合)
   extract.py  クリップ切り出し (ffmpeg)
   still.py    静止画合成・保存
   models.py   イベントのデータ構造・JSON入出力
+  meta.py     サイドカーXML(撮影時刻・タイムコード・機種)の読み込み
 tests/        合成動画によるテスト
 samples/      テスト用動画置き場(git管理外)
 output/       出力先(git管理外)
@@ -46,5 +93,4 @@ output/       出力先(git管理外)
 ## 今後
 
 - 航空機・人工衛星・虫・雲の誤検出フィルタ
-- GUI(PySide6: `uv sync --extra gui`)でのタイムライン確認・手動修正
 - 高解像度/長時間動画の高速化(フレーム間引き、並列化)

@@ -5,9 +5,10 @@ from pathlib import Path
 import click
 
 from .detect import DetectParams, detect
-from .extract import extract_clip
-from .models import load_events, save_events
-from .still import composite, meteor_over_background, save_image
+from .extract import export_event
+from .meta import ClipMeta, load_meta
+from .models import load_events, load_json, save_events
+from .still import composite, save_image
 from .video import probe
 
 
@@ -34,6 +35,38 @@ def _detect_options(f):
     return f
 
 
+def _clock_options(f):
+    opts = [
+        click.option("--clock-offset", type=float, default=None,
+                     help="カメラ時計の補正(秒)。正しい時刻 = カメラ時刻 + この値"),
+        click.option("--true-time", default=None,
+                     help="--at の位置での正しい時刻 (例: 22:44:55.20)。補正値を自動計算"),
+        click.option("--at", "at_sec", type=float, default=None,
+                     help="--true-time を指定する動画上の位置(秒)"),
+    ]
+    for o in reversed(opts):
+        f = o(f)
+    return f
+
+
+def _apply_clock(meta: ClipMeta | None, clock_offset, true_time, at_sec,
+                 default: float = 0.0) -> None:
+    if meta is None:
+        if clock_offset is not None or true_time:
+            click.echo("注意: サイドカーXMLがないため時計補正は無視します", err=True)
+        return
+    if true_time:
+        if at_sec is None:
+            raise click.UsageError("--true-time には --at (動画上の秒) が必要です")
+        off = meta.set_offset_from_true_time(at_sec, true_time)
+        click.echo(f"時計補正: {off:+.2f} 秒 (動画 {at_sec:.2f}s = {true_time})")
+    elif clock_offset is not None:
+        meta.clock_offset = clock_offset
+        click.echo(f"時計補正: {clock_offset:+.2f} 秒")
+    else:
+        meta.clock_offset = default
+
+
 @main.command("info")
 @click.argument("video", type=click.Path(exists=True, path_type=Path))
 def info_cmd(video: Path) -> None:
@@ -41,13 +74,18 @@ def info_cmd(video: Path) -> None:
     i = probe(video)
     click.echo(f"{i.width}x{i.height}  {i.fps:.3f} fps  {i.frame_count} frames "
                f"({i.frame_count / i.fps:.1f} s)")
+    if meta := load_meta(video):
+        click.echo(f"録画開始 {meta.start.isoformat()}  ({meta.xml.name})  "
+                   f"{meta.model or ''} {meta.lens or ''}  TC {meta.timecode_start or '-'}")
 
 
 @main.command("detect")
 @click.argument("video", type=click.Path(exists=True, path_type=Path))
 @click.option("-o", "--out", type=click.Path(path_type=Path), help="出力JSON")
 @_detect_options
-def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1) -> None:
+@_clock_options
+def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
+               clock_offset=None, true_time=None, at_sec=None) -> None:
     """流星候補を検出して JSON に保存。"""
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line,
                      max_frames=max_frames, mask=mask)
@@ -56,10 +94,15 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1) -> 
                               end=int(t1 * fps) if t1 else None)
     out = out or Path("output") / f"{video.stem}_events.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    save_events(events, out, str(video.resolve()), rejected)
+    meta = load_meta(video)
+    _apply_clock(meta, clock_offset, true_time, at_sec)
+    save_events(events, out, str(video.resolve()), rejected,
+                clip_start=meta.time_at(0) if meta else None,
+                clock_offset=meta.clock_offset if meta else 0.0)
     for e in events:
         m, sec = divmod(e.start_sec, 60)
-        click.echo(f"#{e.id:3d}  {int(m):02d}:{sec:05.2f}  ({e.duration_sec:.2f}s, "
+        when = f"  撮影 {meta.format_time(e.start_sec)}" if meta else ""
+        click.echo(f"#{e.id:3d}  {int(m):02d}:{sec:05.2f}{when}  ({e.duration_sec:.2f}s, "
                    f"{e.n_frames}f)  bbox={e.bbox}")
     reasons = {}
     for e in rejected:
@@ -77,18 +120,79 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1) -> 
 @click.option("--still/--no-still", default=True, show_default=True, help="静止画も作る")
 @click.option("--format", "fmt", type=click.Choice(["tif", "png", "jpg"]), default="tif",
               show_default=True)
-def extract_cmd(events_json, outdir, pre, post, copy, still, fmt) -> None:
-    """検出結果からクリップと静止画を書き出す。"""
+@click.option("--timestamp/--no-timestamp", default=True, show_default=True,
+              help="サイドカーXMLの撮影時刻を画面下部に表示")
+@click.option("--font", type=click.Path(exists=True), help="時刻表示のフォントファイル")
+@_clock_options
+def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
+                clock_offset=None, true_time=None, at_sec=None) -> None:
+    """検出結果からクリップと静止画を書き出す。
+
+    時計補正は指定がなければ JSON に保存された値を使う。
+    """
     video_str, events = load_events(events_json)
     video = Path(video_str)
     outdir.mkdir(parents=True, exist_ok=True)
+    meta = load_meta(video) if timestamp else None
+    _apply_clock(meta, clock_offset, true_time, at_sec,
+                 default=load_json(events_json).get("clock_offset", 0.0))
+    if timestamp:
+        if meta is None:
+            click.echo("注意: サイドカーXMLが見つからないため時刻表示なしで書き出します", err=True)
+        elif copy:
+            click.echo("注意: --copy では時刻表示できません(再エンコードが必要)", err=True)
+        else:
+            click.echo(f"時刻表示: {meta.xml.name} 録画開始(補正後) "
+                       f"{meta.format_time(0)}  補正 {meta.clock_offset:+.2f} 秒")
     for e in events:
-        base = outdir / f"{video.stem}_meteor{e.id:03d}"
-        extract_clip(video, e, base.with_suffix(".mp4"), pre, post, copy)
-        if still:
-            img = meteor_over_background(video, e.start_frame, e.end_frame + 1)
-            save_image(img, base.with_suffix(f".{fmt}"))
-        click.echo(f"#{e.id} → {base}.*")
+        files = export_event(video, e, outdir, clip=True, still=still, fmt=fmt, pre=pre,
+                             post=post, copy=copy, meta=meta, timestamp=timestamp, font=font)
+        click.echo(f"#{e.id} → " + ", ".join(f.name for f in files))
+
+
+@main.command("batch")
+@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+@click.option("-o", "--outbase", type=click.Path(path_type=Path), default=None,
+              help="出力フォルダ (既定 ~/Movies/MeteorDetector)。動画ごとに '撮影日_ファイル名' を作成")
+@click.option("--scale", default=0.5, show_default=True, help="解析時の縮小率")
+@click.option("--sigma", default=6.0, show_default=True, help="検出閾値(ノイズσ倍)")
+@click.option("--min-line", default=25, show_default=True, help="最小線分長(px)")
+@click.option("--clock-offset", type=float, default=None, help="全動画に適用するカメラ時計の補正(秒)")
+@click.option("--timestamp/--no-timestamp", default=True, show_default=True, help="撮影時刻を表示")
+@click.option("--clip/--no-clip", default=True, show_default=True, help="動画クリップを書き出す")
+@click.option("--still/--no-still", default=True, show_default=True, help="静止画を書き出す")
+@click.option("--format", "fmt", type=click.Choice(["tif", "png", "jpg"]), default="tif",
+              show_default=True)
+@click.option("--pre", default=1.0, show_default=True, help="前余白(秒)")
+@click.option("--post", default=1.0, show_default=True, help="後余白(秒)")
+def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, clip, still, fmt,
+              pre, post) -> None:
+    """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。"""
+    from .batch import DEFAULT_OUTBASE, find_videos, is_camera_card_path, process_video
+
+    outbase = (outbase or DEFAULT_OUTBASE).expanduser()
+    if is_camera_card_path(outbase):
+        raise click.UsageError("SDカードのカメラ用フォルダには書き出せません。-o で別の場所を指定してください")
+    videos = find_videos(paths)
+    if not videos:
+        raise click.UsageError("動画が見つかりません")
+    click.echo(f"{len(videos)} 本の動画を処理します → {outbase}")
+    p = DetectParams(scale=scale, sigma=sigma, min_line=min_line)
+    opts = {"clip": clip, "still": still, "fmt": fmt, "pre": pre, "post": post,
+            "timestamp": timestamp}
+    total_m, errors = 0, 0
+    for i, v in enumerate(videos, 1):
+        click.echo(f"[{i}/{len(videos)}] {v}")
+        try:
+            r = process_video(v, outbase, p, export_opts=opts, clock_offset=clock_offset,
+                              log=click.echo)
+        except Exception as e:  # noqa: BLE001  1本の失敗で全体を止めない
+            errors += 1
+            click.echo(f"  エラー: {e}", err=True)
+            continue
+        total_m += r.n_meteors
+        click.echo(f"  → {r.outdir} ({len(r.files)} ファイル)")
+    click.echo(f"完了: 流星 {total_m} 件" + (f"、エラー {errors} 本" if errors else ""))
 
 
 @main.command("still")
@@ -114,14 +218,19 @@ def still_cmd(video, start, end, mode, out) -> None:
 @click.argument("video", type=click.Path(exists=True, path_type=Path))
 @click.option("-o", "--outdir", type=click.Path(path_type=Path), default=Path("output"))
 @_detect_options
+@_clock_options
+@click.option("--timestamp/--no-timestamp", default=True, show_default=True,
+              help="撮影時刻を表示")
 @click.pass_context
-def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1) -> None:
+def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1,
+            clock_offset, true_time, at_sec, timestamp) -> None:
     """検出 → 切り出し → 静止画 を一括実行。"""
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
-               min_line=min_line, max_frames=max_frames, mask=mask, t0=t0, t1=t1)
+               min_line=min_line, max_frames=max_frames, mask=mask, t0=t0, t1=t1,
+               clock_offset=clock_offset, true_time=true_time, at_sec=at_sec)
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
-               copy=False, still=True, fmt="tif")
+               copy=False, still=True, fmt="tif", timestamp=timestamp, font=None)
 
 
 if __name__ == "__main__":

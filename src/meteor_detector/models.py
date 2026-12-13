@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -57,15 +58,25 @@ class MeteorEvent:
         return self.end_sec - self.start_sec
 
 
-def _dump(e: MeteorEvent) -> dict:
-    return asdict(e) | {"start_sec": e.start_sec, "end_sec": e.end_sec}
+def _dump(e: MeteorEvent, clip_start: datetime | None) -> dict:
+    d = asdict(e) | {"start_sec": e.start_sec, "end_sec": e.end_sec}
+    if clip_start is not None:
+        d["start_time"] = (clip_start + timedelta(seconds=e.start_sec)).isoformat(
+            timespec="milliseconds")
+    return d
 
 
 def save_events(events: list[MeteorEvent], path: Path, video: str,
-                rejected: list[MeteorEvent] | None = None) -> None:
-    data = {"video": video, "events": [_dump(e) for e in events]}
+                rejected: list[MeteorEvent] | None = None,
+                clip_start: datetime | None = None, clock_offset: float = 0.0) -> None:
+    """clip_start(補正済みの録画開始時刻)があれば各イベントに撮影時刻 start_time を付ける。"""
+    data: dict = {"video": video}
+    if clip_start is not None:
+        data["recording_start"] = clip_start.isoformat(timespec="milliseconds")
+        data["clock_offset"] = clock_offset
+    data["events"] = [_dump(e, clip_start) for e in events]
     if rejected:
-        data["rejected"] = [_dump(e) for e in rejected]
+        data["rejected"] = [_dump(e, clip_start) for e in rejected]
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -73,9 +84,13 @@ def load_events(path: Path) -> tuple[str, list[MeteorEvent]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     events = []
     for d in data["events"]:
-        d.pop("start_sec", None)
-        d.pop("end_sec", None)
+        for k in ("start_sec", "end_sec", "start_time"):
+            d.pop(k, None)
         hits = [LineHit(**h) for h in d.pop("hits", [])]
         d["bbox"] = tuple(d["bbox"])
         events.append(MeteorEvent(**d, hits=hits))
     return data["video"], events
+
+
+def load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))

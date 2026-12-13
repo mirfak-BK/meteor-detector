@@ -63,3 +63,65 @@ def test_classify_rejects_blinking_aircraft_keeps_meteor():
 def test_classify_rejects_long_trail():
     meteors, rejected = classify([_ev(0, 100, 100, w=600, h=50, n=24 * 5)], DetectParams())
     assert not meteors and rejected[0].reject == "long"
+
+
+def test_sony_sidecar_xml(tmp_path):
+    from meteor_detector.meta import load_meta
+
+    v = tmp_path / "C0085.MP4"
+    v.write_bytes(b"")
+    (tmp_path / "C0085M01.XML").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.20">'
+        '<Duration value="61668"/><LtcChangeTable tcFps="24" halfStep="false">'
+        '<LtcChange frameCount="0" value="00214202" status="increment"/></LtcChangeTable>'
+        '<CreationDate value="2026-12-12T22:41:50+09:00"/>'
+        '<Device manufacturer="Sony" modelName="ZV-E1"/></NonRealTimeMeta>',
+        encoding="utf-8")
+    m = load_meta(v)
+    assert m.tz_label == "JST" and m.model == "ZV-E1"
+    assert m.timecode_start == "02:42:21:00"
+    assert m.time_at(184.184).strftime("%H:%M:%S.%f")[:11] == "22:44:54.18"
+
+
+def test_clock_offset_from_true_time():
+    from datetime import datetime
+
+    from meteor_detector.meta import ClipMeta, parse_true_time
+
+    m = ClipMeta(xml=None, start=datetime.fromisoformat("2026-12-12T22:41:50+09:00"))
+    # 動画 184.184 秒 (カメラ 22:44:54.184) の正しい時刻が 22:45:06.50 → +12.316 秒
+    off = m.set_offset_from_true_time(184.184, "22:45:06.50")
+    assert abs(off - 12.316) < 1e-6
+    assert m.format_time(184.184) == "2026-12-12 22:45:06.50 JST"
+    # 日付省略で日付またぎ: 23:59:59 付近に対して 00:00:05 は翌日
+    near = datetime.fromisoformat("2026-12-12T23:59:59+09:00")
+    assert parse_true_time("00:00:05", near).day == 13
+
+
+def test_batch_helpers(tmp_path):
+    from datetime import datetime
+
+    from meteor_detector.batch import find_videos, is_camera_card_path, output_dir
+    from meteor_detector.meta import ClipMeta
+
+    clip = tmp_path / "PRIVATE" / "M4ROOT" / "CLIP"
+    clip.mkdir(parents=True)
+    for name in ("C0084.MP4", "C0085.MP4", "._C0085.MP4", "C0085M01.XML"):
+        (clip / name).write_bytes(b"x")
+    assert [v.name for v in find_videos([tmp_path])] == ["C0084.MP4", "C0085.MP4"]
+    assert is_camera_card_path(clip)
+    assert not is_camera_card_path(tmp_path / "out")
+    m = ClipMeta(xml=None, start=datetime.fromisoformat("2026-12-12T22:41:50+09:00"))
+    assert output_dir(tmp_path, clip / "C0085.MP4", m).name == "20261212_C0085"
+    assert output_dir(tmp_path, clip / "C0085.MP4", None).name == "C0085"
+
+
+def test_stamp_draws_text_in_bottom_band():
+    from meteor_detector import stamp
+
+    frame = np.full((2160, 3840, 3), 80, np.uint8)
+    stamp.apply_uint8(frame, "2026-12-12 22:44:54.18 JST", stamp.find_font())
+    band, top = frame[1900:2100], frame[:1500]
+    assert band.max() > 200 and band.min() < 60   # 白い文字と暗い帯
+    assert (top == 80).all()                      # 上部は変化なし
