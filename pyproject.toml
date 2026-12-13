@@ -1,0 +1,38 @@
+[project]
+name = "meteor-detector"
+version = "0.1.0"
+description = "夜間の星空動画から流星を検出し、クリップ切り出し・静止画(比較明合成)作成を行うツール"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "opencv-python>=4.10",
+    "numpy>=2.0",
+    "pillow>=11.0",
+    "tifffile>=2024.8.30",
+    "click>=8.1",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+gui = ["pyside6>=6.8"]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.8"]
+
+[project.scripts]
+meteor = "meteor_detector.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/meteor_detector"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

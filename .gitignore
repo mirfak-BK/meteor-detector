@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+output/*
+!output/.gitkeep
+samples/*
+!samples/.gitkeep
+.DS_Store
