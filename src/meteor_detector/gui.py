@@ -478,7 +478,9 @@ class MainWindow(QMainWindow):
         f.addRow(self.chk_still)
         f.addRow(self.chk_combined)
         f.addRow("　静止画の表示時間", self.sp_still_sec)
+        self.chk_mute = QCheckBox("音声を削除 (無音で書き出す)")
         f.addRow(self.chk_digest)
+        f.addRow(self.chk_mute)
         f.addRow(self.chk_stamp)
         f.addRow("静止画の形式", self.cb_fmt)
         f.addRow("前の余白", self.sp_pre)
@@ -632,6 +634,7 @@ class MainWindow(QMainWindow):
         self.sp_still_sec.setValue(float(s.value("still_sec", 1.0)))
         self.sp_still_sec.setEnabled(self.chk_combined.isChecked())
         self.chk_digest.setChecked(s.value("digest", "false") == "true")
+        self.chk_mute.setChecked(s.value("mute", "false") == "true")
         self.ed_out.setText(str(s.value("outbase", str(DEFAULT_OUTBASE))))
 
     def _save_settings(self) -> None:
@@ -647,6 +650,7 @@ class MainWindow(QMainWindow):
         s.setValue("combined", "true" if self.chk_combined.isChecked() else "false")
         s.setValue("still_sec", self.sp_still_sec.value())
         s.setValue("digest", "true" if self.chk_digest.isChecked() else "false")
+        s.setValue("mute", "true" if self.chk_mute.isChecked() else "false")
         if self.ed_out.text():
             s.setValue("outbase", self.ed_out.text())
 
@@ -1018,7 +1022,7 @@ class MainWindow(QMainWindow):
                 "fmt": FORMATS[self.cb_fmt.currentText()], "pre": self.sp_pre.value(),
                 "post": self.sp_post.value(), "timestamp": self.chk_stamp.isChecked(),
                 "combined": self.chk_combined.isChecked(), "still_sec": self.sp_still_sec.value(),
-                "digest": self.chk_digest.isChecked()}
+                "digest": self.chk_digest.isChecked(), "audio": not self.chk_mute.isChecked()}
 
     def _detect_params(self) -> DetectParams:
         p = DetectParams(scale=SCALES[self.cb_scale.currentText()], sigma=self.sp_sigma.value(),

@@ -126,11 +126,13 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
 @click.option("--combined/--no-combined", default=False, show_default=True,
               help="静止画 → 動画 の順に1本にした動画も書き出す (_combined.mp4)")
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
+@click.option("--audio/--no-audio", default=True, show_default=True,
+              help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @_clock_options
 def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
-                combined=False, still_sec=1.0, digest=False,
+                combined=False, still_sec=1.0, digest=False, audio=True,
                 clock_offset=None, true_time=None, at_sec=None) -> None:
     """検出結果からクリップと静止画を書き出す。
 
@@ -154,6 +156,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
     for e in events:
         files = export_event(video, e, outdir, clip=True, still=still, fmt=fmt, pre=pre,
                              post=post, copy=copy, combined=combined, still_sec=still_sec,
+                             audio=audio,
                              meta=meta, timestamp=timestamp, font=font)
         written += files
         click.echo(f"#{e.id} → " + ", ".join(f.name for f in files))
@@ -179,10 +182,12 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
 @click.option("--combined/--no-combined", default=False, show_default=True,
               help="静止画 → 動画 の順に1本にした動画も書き出す (_combined.mp4)")
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
+@click.option("--audio/--no-audio", default=True, show_default=True,
+              help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, clip, still, fmt,
-              pre, post, combined, still_sec, digest) -> None:
+              pre, post, combined, still_sec, audio, digest) -> None:
     """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。"""
     from .batch import DEFAULT_OUTBASE, find_videos, is_camera_card_path, process_video
 
@@ -196,7 +201,7 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, c
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line)
     opts = {"clip": clip, "still": still, "fmt": fmt, "pre": pre, "post": post,
             "timestamp": timestamp, "combined": combined, "still_sec": still_sec,
-            "digest": digest}
+            "digest": digest, "audio": audio}
     total_m, errors = 0, 0
     for i, v in enumerate(videos, 1):
         click.echo(f"[{i}/{len(videos)}] {v}")
@@ -241,11 +246,14 @@ def still_cmd(video, start, end, mode, out) -> None:
 @click.option("--combined/--no-combined", default=False, show_default=True,
               help="静止画 → 動画 の順に1本にした動画も書き出す (_combined.mp4)")
 @click.option("--still-sec", default=1.0, show_default=True, help="--combined の静止画の表示時間(秒)")
+@click.option("--audio/--no-audio", default=True, show_default=True,
+              help="動画に音声を入れる (--no-audio で無音)")
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.pass_context
 def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1,
-            clock_offset, true_time, at_sec, timestamp, combined, still_sec, digest) -> None:
+            clock_offset, true_time, at_sec, timestamp, combined, still_sec, audio,
+            digest) -> None:
     """検出 → 切り出し → 静止画 を一括実行。"""
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
@@ -253,7 +261,7 @@ def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1
                clock_offset=clock_offset, true_time=true_time, at_sec=at_sec)
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
                copy=False, still=True, fmt="tif", timestamp=timestamp, font=None,
-               combined=combined, still_sec=still_sec, digest=digest)
+               combined=combined, still_sec=still_sec, digest=digest, audio=audio)
 
 
 if __name__ == "__main__":

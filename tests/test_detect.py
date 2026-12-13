@@ -158,3 +158,40 @@ def test_combined_clip_and_digest(tmp_path):
     assert segs == [comb]
     dig = make_digest(segs * 2, tmp_path / "C0001_all_meteors.mp4")
     assert frames(dig) == 2 * frames(comb)
+
+
+def test_audio_on_off(tmp_path):
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg がありません")
+    from datetime import datetime
+
+    from meteor_detector.extract import export_event
+    from meteor_detector.meta import ClipMeta
+
+    v = tmp_path / "C0002.mp4"  # 音声付き(Sony と同じ PCM)の合成動画
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=c=black:s=320x180:r=30:d=2", "-f", "lavfi", "-i",
+                    "sine=f=440:d=2", "-c:v", "libx264", "-c:a", "pcm_s16be", "-shortest",
+                    str(v.with_suffix(".mov"))], check=True)
+    v = v.with_suffix(".mov")
+    ev = MeteorEvent(id=1, start_frame=20, end_frame=25, fps=30.0, bbox=(10, 10, 100, 50),
+                     peak_brightness=50.0)
+    meta = ClipMeta(xml=None, start=datetime.fromisoformat("2026-12-12T22:41:50+09:00"))
+
+    def streams(p):
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                            "-of", "csv=p=0", str(p)], capture_output=True, text=True, check=True)
+        return sorted(r.stdout.split())
+
+    for audio, expect in ((True, ["audio", "video"]), (False, ["video"])):
+        out = tmp_path / ("on" if audio else "off")
+        for m in (None, meta):  # 時刻なし(ffmpeg直接) / 時刻あり(フレーム描画)
+            files = export_event(v, ev, out, clip=True, still=False, combined=m is not None,
+                                 still_sec=0.3, meta=m, audio=audio)
+            for f in files:
+                assert streams(f) == expect, (f.name, audio)

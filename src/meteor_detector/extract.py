@@ -28,6 +28,7 @@ __all__ = ["export_event", "extract_clip", "find_font", "make_digest"]
 X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p"]
 # Sony 等の PCM 音声は MP4 に入らないため AAC に変換
 AAC = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+MUTE = ["-an", "-movflags", "+faststart"]  # 音声なしで書き出す
 
 
 class FFmpegError(RuntimeError):
@@ -71,12 +72,13 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
                  meta: ClipMeta | None = None, font: str | None = None,
                  lead_still: np.ndarray | None = None, lead_sec: float = 1.0,
-                 **_ignored) -> Path:
+                 audio: bool = True, **_ignored) -> Path:
     """クリップを書き出す。
 
     meta があれば撮影時刻(補正込み)を各フレームに焼き込む。
     lead_still (uint8 BGR, 動画と同じ大きさ) を渡すと、先頭にその静止画を lead_sec 秒
     表示してから動画を続ける(音声は静止画の分だけ遅らせる)。
+    audio=False なら音声を入れない。
     """
     ffmpeg = _ffmpeg()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -87,9 +89,11 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
 
     if (meta is None and lead_still is None) or copy:
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-ss", f"{ss:.3f}", "-i", str(video),
-               "-t", f"{dur:.3f}", "-map", "0:v:0", "-map", "0:a?", "-dn"]
+               "-t", f"{dur:.3f}", "-map", "0:v:0", "-dn"]
+        if audio:
+            cmd += ["-map", "0:a?"]
         cmd += ["-c:v", "copy"] if copy else X264  # copy は高速だがキーフレーム単位でずれる
-        _run([*cmd, *AAC, str(out)])
+        _run([*cmd, *(AAC if audio else MUTE), str(out)])
         return out
 
     font = font or find_font()
@@ -99,12 +103,14 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{info.width}x{info.height}",
            "-r", f"{rate.numerator}/{rate.denominator}", "-i", "-",
            "-ss", f"{ss:.3f}", "-t", f"{dur:.3f}", "-i", str(video), "-map", "0:v:0"]
-    if has_audio(video):
+    if audio and has_audio(video):
         cmd += ["-map", "1:a:0"]
         if n_lead:
             ms = round(n_lead / fps * 1000)
             cmd += ["-af", f"adelay=delays={ms}:all=1,apad"]
-    cmd += ["-shortest", *X264, *AAC, str(out)]
+        cmd += ["-shortest", *X264, *AAC, str(out)]
+    else:
+        cmd += [*X264, *MUTE, str(out)]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
         try:
@@ -160,7 +166,7 @@ def digest_segments(files: list[Path]) -> list[Path]:
 def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                  clip: bool = True, still: bool = True, fmt: str = "tif",
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
-                 combined: bool = False, still_sec: float = 1.0,
+                 combined: bool = False, still_sec: float = 1.0, audio: bool = True,
                  meta: ClipMeta | None = None, timestamp: bool = True,
                  font: str | None = None, **_ignored) -> list[Path]:
     """1つの流星を書き出す(CLI と GUI 共通)。
@@ -169,6 +175,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     still    … 比較明合成の静止画 (_meteorNNN.tif 等)
     combined … 静止画を still_sec 秒表示 → 動画 の順に1本にした動画 (_meteorNNN_combined.mp4)
     timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
+    audio=False なら動画を無音で書き出す。
     """
     from .still import meteor_over_background, save_image
 
@@ -179,7 +186,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     written: list[Path] = []
     if clip:
         written.append(extract_clip(video, event, base.with_suffix(".mp4"), pre, post, copy,
-                                    meta=stamp_meta, font=font))
+                                    meta=stamp_meta, font=font, audio=audio))
     img = None
     if still or combined:
         img = meteor_over_background(video, event.start_frame, event.end_frame + 1)
@@ -192,5 +199,5 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                             cv2.COLOR_RGB2BGR)
         written.append(extract_clip(video, event, base.with_name(base.name + "_combined.mp4"),
                                     pre, post, meta=stamp_meta, font=font,
-                                    lead_still=lead, lead_sec=still_sec))
+                                    lead_still=lead, lead_sec=still_sec, audio=audio))
     return written
