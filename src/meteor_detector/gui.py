@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -83,7 +84,15 @@ from .batch import (
     output_dir,
     process_video,
 )
-from .detect import DetectionCancelled, DetectParams, classify, detect, group_hits, resolve_end
+from .detect import (
+    DetectionCancelled,
+    DetectParams,
+    classify,
+    default_workers,
+    detect,
+    group_hits,
+    resolve_end,
+)
 from .extract import (
     ExportCancelled,
     digest_path,
@@ -95,7 +104,15 @@ from .extract import (
 from .meta import ClipMeta, load_meta
 from .models import LineHit, MeteorEvent, load_events, load_json, save_events
 from .stamp import DEFAULT_BOX_COLOR, highlight_shape
-from .video import VideoInfo, iter_frames, probe
+from .video import (
+    HWACCEL_LABELS,
+    VideoInfo,
+    available_hwaccels,
+    iter_frames,
+    load_speed_config,
+    probe,
+    resolve_hwaccel,
+)
 
 try:  # 動画プレビュー(環境によっては無いこともある)
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -177,13 +194,15 @@ class DetectWorker(QObject):
     progress = Signal(int, int)
     finished = Signal(object, object)
     failed = Signal(str)
-    cancelled = Signal(object, object, int)   # 途中までの流星, 除外, 次に処理するフレーム
+    cancelled = Signal(object, object, float)   # 途中までの流星, 除外, 検出が終わった割合
 
     def __init__(self, video: Path, params: DetectParams, start: int, end: int | None,
-                 checkpoint: Path | None = None, resume: bool = True):
+                 checkpoint: Path | None = None, resume: bool = True, workers: int = 1,
+                 hwaccel: str = "auto"):
         super().__init__()
         self.video, self.params, self.start, self.end = video, params, start, end
-        self.checkpoint, self.resume = checkpoint, resume
+        self.checkpoint, self.resume, self.workers = checkpoint, resume, workers
+        self.hwaccel = hwaccel
         self._cancel = False
 
     def cancel(self) -> None:
@@ -194,10 +213,11 @@ class DetectWorker(QObject):
         try:
             m, r = detect(self.video, self.params, self.start, self.end,
                           progress=self.progress.emit, cancel=lambda: self._cancel,
-                          checkpoint=self.checkpoint, resume=self.resume)
+                          checkpoint=self.checkpoint, resume=self.resume, workers=self.workers,
+                          hwaccel=self.hwaccel)
         except DetectionCancelled as c:
             pm, pr = classify(group_hits(c.hits, c.fps, self.params), self.params)
-            self.cancelled.emit(pm, pr, c.next_frame or self.start)
+            self.cancelled.emit(pm, pr, c.fraction)
         except Exception as e:  # noqa: BLE001
             self.failed.emit(f"{type(e).__name__}: {e}")
         else:
@@ -278,10 +298,12 @@ class BatchWorker(QObject):
     finished = Signal(object)
 
     def __init__(self, videos: list[Path], outbase: Path, params: DetectParams, opts: dict,
-                 clock_offset: float | None, skip_done: bool = True):
+                 clock_offset: float | None, skip_done: bool = True, workers: int = 1,
+                 hwaccel: str = "auto"):
         super().__init__()
         self.videos, self.outbase, self.params = videos, outbase, params
         self.opts, self.clock_offset, self.skip_done = opts, clock_offset, skip_done
+        self.workers, self.hwaccel = workers, hwaccel
         self._cancel = False
 
     def cancel(self) -> None:
@@ -298,7 +320,8 @@ class BatchWorker(QObject):
                 r = process_video(v, self.outbase, self.params, export_opts=self.opts,
                                   clock_offset=self.clock_offset, progress=self.progress.emit,
                                   cancel=lambda: self._cancel, log=self.log.emit,
-                                  skip_done=self.skip_done)
+                                  skip_done=self.skip_done, workers=self.workers,
+                                  hwaccel=self.hwaccel)
                 results.append(r)
                 if not r.skipped:
                     self.log.emit(f"  → {r.outdir}  ({len(r.files)} ファイル)")
@@ -420,6 +443,19 @@ class MainWindow(QMainWindow):
         self.sp_minline = QSpinBox(minimum=5, maximum=500, value=25, suffix=" px")
         self.cb_scale = QComboBox()
         self.cb_scale.addItems(SCALES)
+        self.sp_workers = QSpinBox(minimum=0, maximum=max(1, os.cpu_count() or 1), value=0)
+        self.sp_workers.setSpecialValueText(f"自動 ({default_workers()})")
+        self.sp_workers.setToolTip("動画を区間に分けて同時に解析する数。増やすと速くなるが、"
+                                   "そのぶん CPU とメモリを使う")
+        self.cb_hwaccel = QComboBox()
+        saved = load_speed_config()
+        auto_note = (f"{HWACCEL_LABELS[resolve_hwaccel('auto')]}"
+                     + (" ・bench の結果" if saved.get("hwaccel") else ""))
+        self.cb_hwaccel.addItem(f"自動 ({auto_note})", "auto")
+        for m in available_hwaccels():
+            self.cb_hwaccel.addItem(HWACCEL_LABELS[m], m)
+        self.cb_hwaccel.setToolTip("動画の読み込み方式。いちばん速い方式は "
+                                   "「uv run meteor bench 動画」で測ると自動に設定されます")
         self.chk_track = QCheckBox("飛行機・人工衛星を除外")
         self.chk_track.setChecked(True)
         f.addRow("開始位置", self.ed_start)
@@ -427,6 +463,8 @@ class MainWindow(QMainWindow):
         f.addRow("感度 (閾値σ)", self.sp_sigma)
         f.addRow("最小の長さ", self.sp_minline)
         f.addRow("解析解像度", self.cb_scale)
+        f.addRow("並列数", self.sp_workers)
+        f.addRow("読み込み方式", self.cb_hwaccel)
         f.addRow(self.chk_track)
         self.chk_auto = QCheckBox("検出後、確認せずにすべて書き出す")
         self.chk_auto.setToolTip("検出が終わると、流星と判定したものを書き出し設定に従って自動で書き出します")
@@ -840,6 +878,9 @@ class MainWindow(QMainWindow):
         s = self.settings
         self.sp_sigma.setValue(float(s.value("sigma", 6.0)))
         self.sp_minline.setValue(int(s.value("min_line", 25)))
+        self.sp_workers.setValue(int(s.value("workers", 0)))
+        i = self.cb_hwaccel.findData(str(s.value("hwaccel", "auto")))
+        self.cb_hwaccel.setCurrentIndex(max(0, i))
         self.cb_scale.setCurrentText(str(s.value("scale", next(iter(SCALES)))))
         self.chk_clip.setChecked(s.value("clip", "true") == "true")
         self.chk_still.setChecked(s.value("still", "true") == "true")
@@ -869,6 +910,8 @@ class MainWindow(QMainWindow):
         s = self.settings
         s.setValue("sigma", self.sp_sigma.value())
         s.setValue("min_line", self.sp_minline.value())
+        s.setValue("workers", self.sp_workers.value())
+        s.setValue("hwaccel", self.cb_hwaccel.currentData())
         s.setValue("scale", self.cb_scale.currentText())
         s.setValue("clip", "true" if self.chk_clip.isChecked() else "false")
         s.setValue("still", "true" if self.chk_still.isChecked() else "false")
@@ -970,13 +1013,14 @@ class MainWindow(QMainWindow):
         if not is_camera_card_path(self._outbase()):
             cp = ckpt.checkpoint_path(self._video_outdir(), self.info.path)
         resume = True
-        if cp is not None and (r := ckpt.load(cp, self.info.path, p, start,
-                                              resolve_end(self.info.path, end))):
-            answer = self._ask_resume(fmt_pos(r[0] / fps))
+        if cp is not None and (fr := ckpt.progress_fraction(
+                cp, self.info.path, p, start, resolve_end(self.info.path, end))):
+            answer = self._ask_resume(f"約 {fr * 100:.0f}%")
             if answer is None:
                 return
             resume = answer == "resume"
-        w = DetectWorker(self.info.path, p, start, end, checkpoint=cp, resume=resume)
+        w = DetectWorker(self.info.path, p, start, end, checkpoint=cp, resume=resume,
+                         workers=self.sp_workers.value(), hwaccel=self.cb_hwaccel.currentData())
         w.progress.connect(self._detect_progress)
         w.finished.connect(self._detect_done)
         w.failed.connect(self._detect_failed)
@@ -1046,14 +1090,13 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, APP_NAME, f"検出に失敗しました:\n{msg}")
         self._update_enabled()
 
-    @Slot(object, object, int)
-    def _detect_cancelled(self, meteors: list, rejected: list, next_frame: int) -> None:
-        """中止: それまでに見つかった候補を一覧に出す(途中経過は保存済み)。"""
+    @Slot(object, object, float)
+    def _detect_cancelled(self, meteors: list, rejected: list, fraction: float) -> None:
+        """中止: それまでに終わった区間で見つかった候補を一覧に出す(途中経過は保存済み)。"""
         self._detect_worker = None
-        pos = fmt_pos(next_frame / self.info.fps) if self.info else ""
         self.items = sorted([Item(e, True) for e in meteors] + [Item(e, False) for e in rejected],
                             key=lambda it: it.ev.start_frame)
-        self.lbl_detect.setText(f"中止: {pos} まで検出 (流星 {len(meteors)} 件)。"
+        self.lbl_detect.setText(f"中止: 約 {fraction * 100:.0f}% 検出済み (流星 {len(meteors)} 件)。"
                                 "「検出開始」で続きから再開できます")
         self.lbl_detect.setWordWrap(True)
         self._rebuild_table()
@@ -1416,7 +1459,9 @@ class MainWindow(QMainWindow):
         self._save_settings()
         offset = self.sp_offset.value() if self.chk_clock.isChecked() else None
         w = BatchWorker(videos, base, self._detect_params(), self._export_opts(), offset,
-                        skip_done=self.chk_skip_done.isChecked())
+                        skip_done=self.chk_skip_done.isChecked(),
+                        workers=self.sp_workers.value(),
+                        hwaccel=self.cb_hwaccel.currentData())
         w.file_started.connect(self._batch_file_started)
         w.progress.connect(self._batch_progress)
         w.log.connect(self.log_batch.appendPlainText)
@@ -1580,6 +1625,9 @@ def apply_dark_theme(app: QApplication) -> None:
 
 
 def main() -> None:
+    import multiprocessing
+
+    multiprocessing.freeze_support()  # 並列検出(別プロセス)のため
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     apply_dark_theme(app)

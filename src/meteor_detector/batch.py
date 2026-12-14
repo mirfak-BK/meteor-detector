@@ -60,7 +60,7 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
                   export_opts: dict | None = None, clock_offset: float | None = None,
                   progress: ProgressFn | None = None, cancel: CancelFn | None = None,
                   log: Callable[[str], None] = print, skip_done: bool = True,
-                  resume: bool = True) -> VideoResult:
+                  resume: bool = True, workers: int = 1, hwaccel: str = "auto") -> VideoResult:
     """1本の動画を検出し、流星すべてを書き出す。
 
     skip_done … 前回、書き出しまで終わった動画は何もしない
@@ -95,10 +95,11 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
         log(f"  前回の検出結果で書き出しを再開: 流星 {len(meteors)} 件")
     else:
         cp = ckpt.checkpoint_path(res.outdir, video)
-        if resume and (r := ckpt.load(cp, video, params, 0, info.frame_count)):
-            log(f"  前回の続き ({r[0] / info.fps / 60:.1f} 分の位置) から検出を再開")
+        if resume and (fr := ckpt.progress_fraction(cp, video, params, 0, info.frame_count)):
+            log(f"  前回の続きから検出を再開 (約 {fr * 100:.0f}% 検出済み)")
         meteors, rejected = detect(video, params, progress=progress, cancel=cancel,
-                                   checkpoint=cp, resume=resume)
+                                   checkpoint=cp, resume=resume, workers=workers,
+                                   hwaccel=hwaccel)
         n_rej = len(rejected)
         save_events(meteors, json_path, str(video), rejected,
                     clip_start=meta.time_at(0) if meta else None,

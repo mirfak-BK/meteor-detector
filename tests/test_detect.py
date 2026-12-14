@@ -198,38 +198,64 @@ def test_audio_on_off(tmp_path):
                 assert streams(f) == expect, (f.name, audio)
 
 
-def test_detection_resume_matches_full_run(tmp_path):
-    import pytest
-
+def test_detection_resume_matches_full_run(tmp_path, monkeypatch):
+    import meteor_detector.detect as D
+    from meteor_detector import checkpoint as ckpt
     from meteor_detector.detect import DetectionCancelled, detect_hits
 
+    monkeypatch.setattr(D, "CHUNK_SEC", 0.5)  # 30fps で 15 フレームずつの区間
     v = tmp_path / "C0003.avi"
     make_video(v, n=80, meteor=range(40, 46))
     p = DetectParams(scale=1.0)
-    full, _ = detect_hits(v, p, progress=lambda a, b: None)
+    full, _ = detect_hits(v, p, progress=lambda a, b: None, decoder="opencv")
     cp = tmp_path / "C0003_detect_progress.json"
     calls = {"n": 0}
 
     def cancel():
         calls["n"] += 1
-        return calls["n"] > 42  # 流星の途中で中止
+        return calls["n"] > 42  # 流星の途中(3区間目の途中)で中止
 
     with pytest.raises(DetectionCancelled) as ei:
-        detect_hits(v, p, progress=lambda a, b: None, cancel=cancel, checkpoint=cp)
-    assert ei.value.next_frame == 42 and cp.exists()
+        detect_hits(v, p, progress=lambda a, b: None, cancel=cancel, checkpoint=cp,
+                    decoder="opencv")
+    assert ei.value.done_frames == 30 and cp.exists()   # 終わった2区間ぶんが保存される
+    assert ckpt.progress_fraction(cp, v, p, 0, 80) == pytest.approx(30 / 80)
     seen: list[int] = []
-    resumed, _ = detect_hits(v, p, progress=lambda a, b: seen.append(a), checkpoint=cp)
-    assert seen[0] > 40 and not cp.exists()  # 途中から再開し、終われば途中経過は消える
+    resumed, _ = detect_hits(v, p, progress=lambda a, b: seen.append(a), checkpoint=cp,
+                             decoder="opencv")
+    assert seen[0] >= 30 and not cp.exists()  # 続きから再開し、終われば途中経過は消える
 
     def key(h):
         return (h.frame, h.x1, h.y1, h.x2, h.y2)
 
     assert sorted(map(key, full)) == sorted(map(key, resumed))
-    # 設定が違えば再開しない
-    from meteor_detector import checkpoint as ckpt
+    ckpt.save(cp, v, p, 0, 80, 15, {0: []})  # 設定が違えば再開しない
+    assert ckpt.load(cp, v, DetectParams(scale=1.0, sigma=5.0), 0, 80, 15) is None
 
-    ckpt.save(cp, v, p, 0, 80, 42, [])
-    assert ckpt.load(cp, v, DetectParams(scale=1.0, sigma=5.0), 0, 80) is None
+
+def test_ffmpeg_decoder_and_parallel_match_opencv(tmp_path, monkeypatch):
+    import shutil
+
+    import meteor_detector.detect as D
+    from meteor_detector.detect import detect, detect_hits
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg がありません")
+    v = tmp_path / "C0005.avi"
+    make_video(v, n=80, meteor=range(40, 46))
+    p = DetectParams(scale=1.0)
+    m_cv, _ = detect(v, p, decoder="opencv", progress=lambda a, b: None)
+    m_ff, _ = detect(v, p, decoder="ffmpeg", progress=lambda a, b: None)
+    assert [(e.start_frame, e.end_frame) for e in m_cv] == [(e.start_frame, e.end_frame)
+                                                             for e in m_ff] == [(40, 45)]
+    monkeypatch.setattr(D, "CHUNK_SEC", 0.5)  # 区間を細かくして2並列
+
+    def key(h):
+        return (h.frame, h.x1, h.y1, h.x2, h.y2)
+
+    seq, _ = detect_hits(v, p, decoder="ffmpeg", workers=1, progress=lambda a, b: None)
+    par, _ = detect_hits(v, p, decoder="ffmpeg", workers=2, progress=lambda a, b: None)
+    assert sorted(map(key, seq)) == sorted(map(key, par))
 
 
 def test_export_cancel_leaves_no_broken_file_and_skip_existing(tmp_path):
@@ -310,3 +336,24 @@ def test_ellipse_encloses_meteor_start_and_end():
         x, y = cx + s * a * math.cos(ang), cy + s * a * math.sin(ang)
         assert changed[round(y) - 3:round(y) + 4, round(x) - 3:round(x) + 4].any()
     assert a > math.dist(p1, p2) / 2            # 始点・終点より外側まで囲む
+
+
+def test_speed_config_drives_auto_settings(tmp_path, monkeypatch):
+    import sys
+
+    import meteor_detector.video as V
+    from meteor_detector.detect import default_workers
+
+    monkeypatch.setattr(V, "speed_config_path", lambda: tmp_path / "speed.json")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(V, "has_filter", lambda name: True)
+    assert V.resolve_hwaccel("auto") == "videotoolbox"          # 未測定の Mac は VideoToolbox
+    V.save_speed_config({"hwaccel": "none", "workers": 3})
+    assert V.resolve_hwaccel("auto") == "none"                  # bench の結果を使う
+    assert default_workers() == min(3, __import__("os").cpu_count() or 3)
+    V.save_speed_config({"hwaccel": "videotoolbox_gpu", "workers": 2})
+    assert V.resolve_hwaccel("auto", gray=True) == "videotoolbox_gpu"
+    assert V.resolve_hwaccel("auto", gray=False) == "videotoolbox"  # カラー全体読みは GPU 縮小なし
+    assert V.hwaccel_args("videotoolbox_gpu")[-1] == "videotoolbox_vld"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert V.resolve_hwaccel("videotoolbox") == "none"          # Mac 以外はソフトウェア

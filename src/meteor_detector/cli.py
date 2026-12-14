@@ -30,6 +30,14 @@ def _detect_options(f):
         click.option("--start", "t0", type=float, default=0.0, show_default=True,
                      help="検出開始(秒)"),
         click.option("--end", "t1", type=float, default=None, help="検出終了(秒)。省略で最後まで"),
+        click.option("--workers", type=int, default=0, show_default=True,
+                     help="並列数 (0 は自動 = meteor bench の結果、未測定なら CPU コア数の半分・最大4)"),
+        click.option("--decoder", type=click.Choice(["auto", "ffmpeg", "opencv"]), default="auto",
+                     show_default=True, help="動画の読み込み方式 (auto: ffmpeg があれば ffmpeg)"),
+        click.option("--hwaccel", type=click.Choice(["auto", "none", "videotoolbox",
+                                                      "videotoolbox_gpu"]), default="auto",
+                     show_default=True,
+                     help="デコード方式 (auto: meteor bench の結果 / none: ソフトウェア)"),
     ]
     for o in reversed(opts):
         f = o(f)
@@ -103,8 +111,9 @@ def info_cmd(video: Path) -> None:
 @_clock_options
 @click.option("--resume/--no-resume", default=True, show_default=True,
               help="前回中断した検出があれば続きから再開")
-def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
-               clock_offset=None, true_time=None, at_sec=None, resume=True) -> None:
+def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1, workers=0,
+               decoder="auto", hwaccel="auto", clock_offset=None, true_time=None, at_sec=None,
+               resume=True) -> None:
     """流星候補を検出して JSON に保存。Ctrl+C で中断しても、同じコマンドで続きから再開できる。"""
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line,
                      max_frames=max_frames, mask=mask)
@@ -115,7 +124,8 @@ def detect_cmd(video, out, scale, sigma, min_line, max_frames, mask, t0, t1,
     try:
         events, rejected = detect(video, p, start=int(t0 * fps),
                                   end=int(t1 * fps) if t1 else None,
-                                  checkpoint=cp, resume=resume)
+                                  checkpoint=cp, resume=resume, workers=workers,
+                                  decoder=decoder, hwaccel=hwaccel)
     except KeyboardInterrupt:
         raise click.ClickException("中断しました。同じコマンドをもう一度実行すると続きから再開します") from None
     meta = load_meta(video)
@@ -234,10 +244,15 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.option("--skip-done/--no-skip-done", default=True, show_default=True,
               help="前回、書き出しまで終わった動画は飛ばす")
+@click.option("--workers", type=int, default=0, show_default=True,
+              help="並列数 (0 は自動 = meteor bench の結果、未測定なら CPU コア数の半分・最大4)")
+@click.option("--hwaccel", type=click.Choice(["auto", "none", "videotoolbox", "videotoolbox_gpu"]),
+              default="auto", show_default=True,
+              help="デコード方式 (auto: meteor bench の結果 / none: ソフトウェア)")
 def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, clip, still, fmt,
               pre, post, combined, still_sec, audio, skip_existing, box, box_shape, box_color,
               box_opacity,
-              box_width, box_on_still, digest, skip_done) -> None:
+              box_width, box_on_still, digest, skip_done, workers, hwaccel) -> None:
     """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。
 
     Ctrl+C で中断しても、同じコマンドで続きから再開する(終わった動画は飛ばし、
@@ -262,7 +277,8 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, c
         click.echo(f"[{i}/{len(videos)}] {v}")
         try:
             r = process_video(v, outbase, p, export_opts=opts, clock_offset=clock_offset,
-                              log=click.echo, skip_done=skip_done)
+                              log=click.echo, skip_done=skip_done, workers=workers,
+                              hwaccel=hwaccel)
         except KeyboardInterrupt:
             raise click.ClickException(
                 "中断しました。同じコマンドをもう一度実行すると続きから再開します") from None
@@ -274,6 +290,101 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, clock_offset, timestamp, c
         if not r.skipped:
             click.echo(f"  → {r.outdir} ({len(r.files)} ファイル)")
     click.echo(f"完了: 流星 {total_m} 件" + (f"、エラー {errors} 本" if errors else ""))
+
+
+@main.command("bench")
+@click.argument("video", type=click.Path(exists=True, path_type=Path))
+@click.option("--start", "t0", type=float, default=60.0, show_default=True,
+              help="測る区間の開始(秒)")
+@click.option("--seconds", type=float, default=30.0, show_default=True, help="測る長さ(秒)")
+@click.option("--scale", default=0.5, show_default=True, help="解析時の縮小率")
+@click.option("--save/--no-save", default=True, show_default=True,
+              help="いちばん速い設定を保存し、以後の「自動」で使う")
+@click.option("--legacy/--no-legacy", default=True, show_default=True,
+              help="従来の OpenCV 方式も測る(比較用。時間がかかる)")
+def bench_cmd(video, t0, seconds, scale, save, legacy) -> None:
+    """読み込み方式・並列数ごとの検出の速さを測り、いちばん速い設定を保存する。"""
+    import datetime
+    import os
+    import time
+
+    from . import detect as detect_mod
+    from .detect import analysis_size, detect_hits
+    from .video import (
+        HWACCEL_LABELS,
+        available_hwaccels,
+        iter_frames_opencv,
+        iter_gray_frames,
+        opencv_gray,
+        save_speed_config,
+    )
+
+    # 短い区間でも並列の効果を測れるよう、区間を細かくする(測定のときだけ)
+    detect_mod.CHUNK_SEC = max(2.0, seconds / 8)
+    info = probe(video)
+    start = min(int(t0 * info.fps), max(0, info.frame_count - 2))
+    end = min(info.frame_count, start + max(2, int(seconds * info.fps)))
+    n = end - start
+    p = DetectParams(scale=scale)
+    w, h = analysis_size(info, p)
+    full = info.frame_count
+    cpus = os.cpu_count() or 2
+    modes = available_hwaccels()
+    click.echo(f"{video.name}: {info.width}x{info.height} {info.fps:.3f}fps "
+               f"全 {full / info.fps / 60:.1f} 分 / 測定 {n} フレーム ({n / info.fps:.0f} 秒分)"
+               f"  CPU {cpus} コア")
+    results: list[tuple[str, int | None, float]] = []  # (方式, 並列数, fps)
+
+    def measure(label: str, fn, mode: str | None = None, workers: int | None = None) -> None:
+        t = time.perf_counter()
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001  使えない方式は飛ばす
+            click.echo(f"  {label:34s} 使えません: {str(e).splitlines()[0][:60]}")
+            return
+        fps = n / (time.perf_counter() - t)
+        if mode is not None:
+            results.append((mode, workers, fps))
+        click.echo(f"  {label:34s} {fps:6.1f} fps  → 全体 約 {full / fps / 60:5.1f} 分")
+
+    click.echo("■ 読み込みのみ")
+    if legacy:
+        measure("OpenCV (従来の方式)",
+                lambda: [opencv_gray(f, w, h) for _, f in iter_frames_opencv(video, start, end)])
+    for m in modes:
+        measure(HWACCEL_LABELS[m],
+                lambda m=m: [g for _, g in iter_gray_frames(video, w, h, start, end, m, info.fps)])
+    click.echo("■ 検出 (読み込み + 解析)")
+    quiet = {"progress": lambda a, b: None}
+    base = None
+    if legacy:
+        t = time.perf_counter()
+        detect_hits(video, p, start, end, decoder="opencv", workers=1, **quiet)
+        base = n / (time.perf_counter() - t)
+        click.echo(f"  {'OpenCV・1並列 (従来の方式)':34s} {base:6.1f} fps  → 全体 約 "
+                   f"{full / base / 60:5.1f} 分")
+    counts = sorted({c for c in (1, 2, 4, 8, cpus) if c <= cpus})
+    for m in modes:
+        for wk in counts:
+            measure(f"{HWACCEL_LABELS[m]}・{wk}並列", lambda m=m, wk=wk: detect_hits(
+                video, p, start, end, decoder="ffmpeg", hwaccel=m, workers=wk, **quiet),
+                mode=m, workers=wk)
+    if not results:
+        return
+    best_mode, best_w, best_fps = max(results, key=lambda r: r[2])
+    # ほぼ同じ速さ(3%以内)なら並列数の少ないほうを選ぶ(CPU・メモリを空けておく)
+    near = [r for r in results if r[2] >= best_fps * 0.97]
+    best_mode, best_w, best_fps = min(near, key=lambda r: (r[1], -r[2]))
+    click.echo(f"いちばん速い設定: {HWACCEL_LABELS[best_mode]}・{best_w}並列 {best_fps:.1f} fps"
+               + (f" (従来の {best_fps / base:.1f} 倍)" if base else "")
+               + f"  → 全体 約 {full / best_fps / 60:.1f} 分")
+    if save:
+        path = save_speed_config({
+            "hwaccel": best_mode, "workers": best_w, "fps": round(best_fps, 1),
+            "cpu": cpus, "video": f"{info.width}x{info.height}",
+            "measured": datetime.datetime.now().isoformat(timespec="seconds")})
+        click.echo(f"この設定を保存しました。以後、読み込み方式・並列数の「自動」で使います ({path})")
+    click.echo("※ 並列の測定は短い区間だと準備の時間の割合が大きく、実際より遅めに出ます")
 
 
 @main.command("still")
@@ -320,7 +431,8 @@ def still_cmd(video, start, end, mode, out) -> None:
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help="全流星を1本の動画につなげる (_all_meteors.mp4)")
 @click.pass_context
-def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1,
+def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1, workers,
+            decoder, hwaccel,
             clock_offset, true_time, at_sec, timestamp, combined, still_sec, audio,
             skip_existing, box, box_shape, box_color, box_opacity, box_width, box_on_still,
             digest) -> None:
@@ -328,7 +440,8 @@ def run_cmd(ctx, video, outdir, scale, sigma, min_line, max_frames, mask, t0, t1
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
                min_line=min_line, max_frames=max_frames, mask=mask, t0=t0, t1=t1,
-               clock_offset=clock_offset, true_time=true_time, at_sec=at_sec, resume=True)
+               workers=workers, decoder=decoder, hwaccel=hwaccel, clock_offset=clock_offset,
+               true_time=true_time, at_sec=at_sec, resume=True)
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
                copy=False, still=True, fmt="tif", timestamp=timestamp, font=None,
                combined=combined, still_sec=still_sec, digest=digest, audio=audio,

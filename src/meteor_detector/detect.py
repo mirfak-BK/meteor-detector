@@ -12,9 +12,9 @@
 from __future__ import annotations
 
 import math
-import time
+import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
 
 import cv2
@@ -23,18 +23,31 @@ from tqdm import tqdm
 
 from . import checkpoint as ckpt
 from .models import LineHit, MeteorEvent
-from .video import iter_frames, probe
+from .video import (
+    ffmpeg_exe,
+    iter_frames_opencv,
+    iter_gray_frames,
+    load_speed_config,
+    luma_gain,
+    opencv_gray,
+    probe,
+)
 
 
 class DetectionCancelled(Exception):
-    """ユーザーが検出を中止した。それまでの検出線分 hits と、次に処理するフレームを持つ。"""
+    """ユーザーが検出を中止した。それまでに終わった区間の検出線分 hits と進み具合を持つ。"""
 
     def __init__(self, hits: list[LineHit] | None = None, fps: float = 0.0,
-                 next_frame: int | None = None):
+                 done_frames: int = 0, total_frames: int = 0):
         super().__init__("検出を中止しました")
         self.hits = hits or []
         self.fps = fps
-        self.next_frame = next_frame
+        self.done_frames = done_frames    # 検出が終わったフレーム数(区間単位)
+        self.total_frames = total_frames
+
+    @property
+    def fraction(self) -> float:
+        return self.done_frames / self.total_frames if self.total_frames else 0.0
 
 
 ProgressFn = Callable[[int, int], None]   # (処理済みフレーム数, 全フレーム数)
@@ -70,10 +83,12 @@ def _prep(frame: np.ndarray, p: DetectParams) -> np.ndarray:
     return g
 
 
-def detect_lines(diff: np.ndarray, p: DetectParams) -> list[tuple[int, int, int, int]]:
+def detect_lines(diff: np.ndarray, p: DetectParams,
+                 floor: float = 8.0) -> list[tuple[int, int, int, int]]:
+    """増光差分から直線状の光跡を探す。floor は閾値の下限(OpenCV のグレー尺度で 8)。"""
     med = float(np.median(diff))
     mad = float(np.median(np.abs(diff - med))) * 1.4826 + 1e-3
-    thr = max(med + p.sigma * mad, 8.0)
+    thr = max(med + p.sigma * mad, floor)
     _, binary = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
     binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     if cv2.countNonZero(binary) == 0:
@@ -87,14 +102,31 @@ def detect_lines(diff: np.ndarray, p: DetectParams) -> list[tuple[int, int, int,
     return [tuple(int(v) for v in ln) for ln in np.asarray(lines).reshape(-1, 4)]
 
 
+DECODERS = ("auto", "ffmpeg", "opencv")
+CHUNK_SEC = 30.0  # 並列処理・途中保存の単位(秒)
+
+
+def default_workers() -> int:
+    """並列数の既定値: meteor bench でいちばん速かった並列数。測っていなければ CPU コア数の半分(最大4)。"""
+    saved = load_speed_config().get("workers")
+    if isinstance(saved, int) and saved >= 1:
+        return min(saved, os.cpu_count() or saved)
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
 def detect(video: Path, params: DetectParams | None = None,
            start: int = 0, end: int | None = None,
            progress: ProgressFn | None = None, cancel: CancelFn | None = None,
            checkpoint: Path | None = None, resume: bool = True,
+           workers: int = 1, decoder: str = "auto", hwaccel: str = "auto",
            ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
-    """(流星, 除外された候補) を返す。checkpoint を渡すと途中経過を保存・再開する。"""
+    """(流星, 除外された候補) を返す。checkpoint を渡すと途中経過を保存・再開する。
+
+    workers … 並列数(0 で自動)。decoder … auto/ffmpeg/opencv。hwaccel … auto/videotoolbox/none。
+    """
     p = params or DetectParams()
-    hits, fps = detect_hits(video, p, start, end, progress, cancel, checkpoint, resume)
+    hits, fps = detect_hits(video, p, start, end, progress, cancel, checkpoint, resume,
+                            workers=workers, decoder=decoder, hwaccel=hwaccel)
     return classify(group_hits(hits, fps, p), p)
 
 
@@ -103,77 +135,215 @@ def resolve_end(video: Path, end: int | None) -> int:
     return min(end, n) if end else n
 
 
-def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = None,
-                progress: ProgressFn | None = None, cancel: CancelFn | None = None,
-                checkpoint: Path | None = None, resume: bool = True,
-                save_every: float = 60.0) -> tuple[list[LineHit], float]:
-    """フレームごとの線分検出のみ(重い処理)。progress 未指定ならコンソールに進捗表示。
+def analysis_size(info, p: DetectParams) -> tuple[int, int]:
+    return max(2, round(info.width * p.scale)), max(2, round(info.height * p.scale))
 
-    checkpoint を渡すと save_every 秒ごと・中止時・Ctrl+C 時に途中経過を保存し、
-    resume=True なら一致する途中経過から続きを検出する。最後まで終われば途中経過は消す。
+
+def _use_ffmpeg(decoder: str) -> bool:
+    return decoder != "opencv" and (decoder == "ffmpeg" or ffmpeg_exe() is not None)
+
+
+def scan_range(video: Path, p: DetectParams, read_from: int, end: int, *,
+               decoder: str = "auto", hwaccel: str = "auto", gain: float = 1.0,
+               cancel: CancelFn | None = None,
+               on_frames: Callable[[int], None] | None = None) -> list[LineHit]:
+    """read_from 〜 end-1 のフレームを読み、read_from+1 以降のフレームの検出線分を返す。
+
+    gain … ffmpeg の Y を OpenCV のグレー尺度に合わせる係数(閾値の下限と明るさの換算に使う)。
+    on_frames(n) … n フレーム処理するごとに呼ばれる(進み具合の表示用)。
     """
     info = probe(video)
+    w, h = analysis_size(info, p)
     inv = 1.0 / p.scale
-
     mask = None
     if p.mask is not None:
         m = cv2.imread(str(p.mask), cv2.IMREAD_GRAYSCALE)
         if m is None:
             raise RuntimeError(f"マスクを読めません: {p.mask}")
-        mask = cv2.resize(m, (int(info.width * p.scale), int(info.height * p.scale)))
-
+        mask = cv2.resize(m, (w, h))
+    if _use_ffmpeg(decoder):
+        frames = iter_gray_frames(video, w, h, read_from, end, hwaccel, info.fps)
+        floor, bscale = 8.0 / gain, gain
+    else:
+        frames = ((i, opencv_gray(f, w, h))
+                  for i, f in iter_frames_opencv(video, read_from, end))
+        floor, bscale = 8.0, 1.0
     hits: list[LineHit] = []
-    end = min(end, info.frame_count) if end else info.frame_count
-    total = max(0, end - start)
-    first = start  # このフレームから検出する(再開時は途中から)
-    if (checkpoint is not None and resume
-            and (r := ckpt.load(checkpoint, video, p, start, end)) is not None):
-        first, hits = r
-    # 再開時は直前のフレームを「前フレーム」として読むため 1 つ前から読む
-    read_from = max(start, first - 1)
-    frames = iter_frames(video, read_from, end)
-    if progress is None:
-        frames = tqdm(frames, total=total, initial=read_from - start, unit="f", desc="detect")
     prev = None
-    next_frame = first
-    last_save = time.monotonic()
+    pending = 0
     try:
-        for idx, frame in frames:
+        for idx, gray in frames:
             if cancel is not None and cancel():
                 raise DetectionCancelled()
-            if progress is not None and (idx - start) % 12 == 0:
-                progress(idx - start, total)
-            cur = _prep(frame, p)
+            cur = cv2.GaussianBlur(gray, (p.blur, p.blur), 0) if p.blur and p.blur > 1 else gray
             if prev is not None:
                 diff = cv2.subtract(cur, prev)  # 増光した画素のみ残る
                 if mask is not None:
                     diff = cv2.bitwise_and(diff, mask)
-                for x1, y1, x2, y2 in detect_lines(diff, p):
+                for x1, y1, x2, y2 in detect_lines(diff, p, floor):
                     X1, Y1, X2, Y2 = (int(v * inv) for v in (x1, y1, x2, y2))
                     length = math.hypot(X2 - X1, Y2 - Y1)
                     if length < p.min_line:
                         continue
                     lm = np.zeros_like(diff)
                     cv2.line(lm, (x1, y1), (x2, y2), 255, 2)
-                    bright = float(cv2.mean(diff, mask=lm)[0])
+                    bright = float(cv2.mean(diff, mask=lm)[0]) * bscale
                     hits.append(LineHit(idx, X1, Y1, X2, Y2, length, bright))
             prev = cur
-            next_frame = idx + 1
-            if checkpoint is not None and time.monotonic() - last_save >= save_every:
-                ckpt.save(checkpoint, video, p, start, end, next_frame, hits)
-                last_save = time.monotonic()
+            pending += 1
+            if on_frames is not None and pending >= 12:
+                on_frames(pending)
+                pending = 0
+    finally:
+        close = getattr(frames, "close", None)
+        if close is not None:
+            close()
+    if on_frames is not None and pending:
+        on_frames(pending)
+    return hits
+
+
+# ---- 並列処理用(別プロセスで動く)
+_W_COUNTER = None
+_W_STOP = None
+
+
+def _worker_init(counter, stop) -> None:
+    import signal
+
+    global _W_COUNTER, _W_STOP
+    _W_COUNTER, _W_STOP = counter, stop
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C は親プロセスが処理する
+
+
+def _worker_frames(n: int) -> None:
+    with _W_COUNTER.get_lock():
+        _W_COUNTER.value += n
+
+
+def _chunk_task(video: str, p: DetectParams, cs: int, read_from: int, ce: int, decoder: str,
+                hwaccel: str, gain: float) -> tuple[int, list[tuple] | None]:
+    try:
+        hits = scan_range(Path(video), p, read_from, ce, decoder=decoder, hwaccel=hwaccel,
+                          gain=gain, cancel=_W_STOP.is_set, on_frames=_worker_frames)
+    except DetectionCancelled:
+        return cs, None
+    return cs, [astuple(h) for h in hits]
+
+
+def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = None,
+                progress: ProgressFn | None = None, cancel: CancelFn | None = None,
+                checkpoint: Path | None = None, resume: bool = True, *,
+                workers: int = 1, decoder: str = "auto", hwaccel: str = "auto",
+                ) -> tuple[list[LineHit], float]:
+    """フレームごとの線分検出(重い処理)。progress 未指定ならコンソールに進捗表示。
+
+    動画を約 CHUNK_SEC 秒の区間に分け、workers 個のプロセスで並列に処理する(1 なら順番に)。
+    checkpoint を渡すと区間が終わるたび・中止時・Ctrl+C 時に途中経過を保存し、resume=True なら
+    終わった区間を飛ばして続きから検出する。最後まで終われば途中経過は消す。
+    """
+    info = probe(video)
+    end = min(end, info.frame_count) if end else info.frame_count
+    total = max(0, end - start)
+    size = max(2, round(CHUNK_SEC * info.fps))
+    chunks = [(cs, min(cs + size, end)) for cs in range(start, end, size)]
+    done: dict[int, list[LineHit]] = {}
+    if checkpoint is not None and resume:
+        done = ckpt.load(checkpoint, video, p, start, end, size) or {}
+    todo = [c for c in chunks if c[0] not in done]
+    base = sum(ce - cs for cs, ce in chunks if cs in done)
+    workers = workers or default_workers()
+    use_ff = _use_ffmpeg(decoder)
+    gain = luma_gain(video, *analysis_size(info, p), hwaccel) if use_ff else 1.0
+    dec = "ffmpeg" if use_ff else "opencv"
+
+    bar = None
+    if progress is None:
+        bar = tqdm(total=total, initial=base, unit="f", desc="detect")
+
+    def report(n_done: int) -> None:
+        if bar is not None:
+            bar.n = n_done
+            bar.refresh()
+        else:
+            progress(n_done, total)
+
+    def save() -> None:
+        if checkpoint is not None and done:
+            ckpt.save(checkpoint, video, p, start, end, size, done)
+
+    def all_hits() -> list[LineHit]:
+        return sorted((h for cs in sorted(done) for h in done[cs]), key=lambda h: h.frame)
+
+    def read_from(cs: int) -> int:
+        return cs - 1 if cs > start else cs  # 区間の先頭は直前のフレームとの差分から
+
+    try:
+        if workers <= 1 or len(todo) <= 1:
+            n_run = 0
+            for cs, ce in todo:
+                def on_frames(n: int) -> None:
+                    nonlocal n_run
+                    n_run += n
+                    report(base + n_run)
+                done[cs] = scan_range(video, p, read_from(cs), ce, decoder=dec, hwaccel=hwaccel,
+                                      gain=gain, cancel=cancel, on_frames=on_frames)
+                save()
+        else:
+            _run_parallel(video, p, todo, read_from, workers, dec, hwaccel, gain, done,
+                          save, lambda n: report(base + n), cancel)
     except (DetectionCancelled, KeyboardInterrupt) as e:
-        if checkpoint is not None and next_frame > start:
-            ckpt.save(checkpoint, video, p, start, end, next_frame, hits)
+        save()
+        if bar is not None:
+            bar.close()
         if isinstance(e, DetectionCancelled):
-            raise DetectionCancelled(hits, info.fps, next_frame) from None
+            n_done = sum(ce - cs for cs, ce in chunks if cs in done)
+            raise DetectionCancelled(all_hits(), info.fps, done_frames=n_done,
+                                     total_frames=total) from None
         raise
 
     if checkpoint is not None:
         ckpt.clear(checkpoint)
-    if progress is not None:
-        progress(total, total)
-    return hits, info.fps
+    report(total)
+    if bar is not None:
+        bar.close()
+    return all_hits(), info.fps
+
+
+def _run_parallel(video: Path, p: DetectParams, todo: list[tuple[int, int]], read_from,
+                  workers: int, dec: str, hwaccel: str, gain: float,
+                  done: dict[int, list[LineHit]], save, report, cancel) -> None:
+    import multiprocessing as mp
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+    ctx = mp.get_context("spawn")
+    counter, stop = ctx.Value("q", 0), ctx.Event()
+    ex = ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_worker_init,
+                             initargs=(counter, stop))
+    cancelled = False
+    try:
+        pending = {ex.submit(_chunk_task, str(video), p, cs, read_from(cs), ce, dec, hwaccel,
+                             gain) for cs, ce in todo}
+        while pending:
+            fin, pending = wait(pending, timeout=0.25, return_when=FIRST_COMPLETED)
+            for f in fin:
+                cs, rows = f.result()
+                if rows is not None:
+                    done[cs] = [LineHit(*r) for r in rows]
+                    save()
+            report(counter.value)
+            if not cancelled and cancel is not None and cancel():
+                cancelled = True
+                stop.set()
+                for f in pending:
+                    f.cancel()
+    except KeyboardInterrupt:
+        stop.set()
+        raise
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+    if cancelled:
+        raise DetectionCancelled()
 
 
 def _center(h: LineHit) -> tuple[float, float]:

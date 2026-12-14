@@ -74,6 +74,22 @@ uv run meteor still samples/night.mp4 --start 120 --end 125 --mode max -o output
 主な検出パラメータ: `--sigma`(感度。下げると敏感)、`--min-line`(最小線分長)、
 `--max-frames`(長時間の光跡=衛星/航空機を除外)、`--mask`(地上風景を黒にしたマスク画像)。
 
+## 速さ(ハードウェアデコード・並列処理)
+
+- 動画は ffmpeg で縮小・グレー化してから受け取る(Mac では VideoToolbox によるハードウェアデコード)。
+  ffmpeg が無い環境では OpenCV で読む
+- 動画を約30秒の区間に分け、複数のプロセスで同時に検出する。並列数は GUI の「並列数」/ `--workers`
+  (0 = 自動: CPU コア数の半分・最大4)。途中経過も区間単位で保存され、中断後は終わった区間を飛ばして再開する
+- フレーム番号は動画のタイムスタンプ(番号 = 時刻 × fps)に合わせている
+- 読み込み方式は「ソフトウェア」「ハードウェア (VideoToolbox)」「ハードウェア + GPU で縮小」から選べる
+  (GUI の「読み込み方式」/ `--hwaccel`)。Mac の機種や動画によって最速の方式が違うので、まず bench で測るとよい
+- 次のコマンドで、読み込み方式 × 並列数ごとの速さを測り、いちばん速い設定を保存する。
+  以後、GUI・コマンドの「自動」はその設定を使う(保存しない場合は `--no-save`):
+
+```bash
+uv run meteor bench '/Volumes/…/C0085.MP4'
+```
+
 ## 撮影時刻の表示
 
 動画と同じフォルダにサイドカーXML(Sony: `C0085M01.XML` など)があれば、
@@ -114,10 +130,10 @@ uv run meteor run 動画.MP4 --true-time 22:45:06.50 --at 184.18  # 動画 184.1
 src/meteor_detector/
   gui.py      デスクトップアプリ (meteor-gui)
   batch.py    一括処理 (動画探索・出力先・検出→書き出し・完了済みスキップ)
-  checkpoint.py 検出の途中経過の保存・再開
+  checkpoint.py 検出の途中経過の保存・再開(区間単位)
   stamp.py    撮影時刻の描画 (ffmpeg の drawtext を使わない)
   cli.py      コマンドライン (meteor ...)
-  video.py    動画読み込み
+  video.py    動画読み込み (ffmpeg / VideoToolbox、OpenCV は予備)
   detect.py   流星検出(増光差分 → 閾値 → ハフ変換 → イベント統合)
   extract.py  クリップ切り出し (ffmpeg)
   still.py    静止画合成・保存
@@ -131,4 +147,3 @@ output/       出力先(git管理外)
 ## 今後
 
 - 航空機・人工衛星・虫・雲の誤検出フィルタ
-- 高解像度/長時間動画の高速化(フレーム間引き、並列化)
