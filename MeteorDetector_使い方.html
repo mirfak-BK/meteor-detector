@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meteor Detector 使い方</title>
+<style>
+:root {
+  --bg: #12151b; --panel: #1a1e26; --panel2: #222733; --line: #2e3442;
+  --text: #e3e6ec; --muted: #9aa3b2; --accent: #ffd200; --accent2: #5ac8fa;
+  --ok: #6fd08c; --warn: #e8a33d; --code: #0d1016;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.75 -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+a { color: var(--accent2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line); padding: 22px 16px;
+}
+nav .brand { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+nav .brand span { color: var(--accent); }
+nav .ver { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav li { counter-increment: s; }
+nav li a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); font-size: 14px; }
+nav li a::before { content: counter(s) ". "; color: var(--muted); }
+nav li a:hover, nav li a.active { background: var(--panel2); text-decoration: none; }
+main { max-width: 980px; padding: 34px 48px 80px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .02em; }
+h1 .star { color: var(--accent); }
+.lead { color: var(--muted); margin: 0 0 26px; }
+section { padding-top: 14px; margin-bottom: 30px; }
+h2 {
+  font-size: 21px; margin: 18px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+h3 { font-size: 16.5px; margin: 22px 0 8px; color: #f1f3f7; }
+p { margin: 8px 0; }
+ul, ol.steps { padding-left: 1.4em; margin: 8px 0; }
+li { margin: 3px 0; }
+code {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
+  background: var(--panel2); padding: 1px 6px; border-radius: 4px; color: #f6e7a8;
+}
+.cmd {
+  position: relative; background: var(--code); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; margin: 10px 0; overflow-x: auto;
+}
+.cmd pre { margin: 0; font: 13px/1.6 "SF Mono", Menlo, Consolas, monospace; color: #dfe6f0; white-space: pre; }
+.cmd .copy {
+  position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 2px 9px; cursor: pointer;
+  background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 5px;
+}
+.cmd .copy:hover { color: var(--text); }
+.cmd .copy.done { color: var(--ok); border-color: var(--ok); }
+table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { background: var(--panel); color: var(--muted); font-weight: 600; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+.note, .warn, .tip {
+  border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.note { border-left: 4px solid var(--accent2); }
+.warn { border-left: 4px solid var(--warn); }
+.tip  { border-left: 4px solid var(--ok); }
+.note b, .warn b, .tip b { display: block; margin-bottom: 2px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.flow .st {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  font-size: 14px; min-width: 120px; text-align: center;
+}
+.flow .st small { display: block; color: var(--muted); font-size: 12px; }
+.flow .ar { color: var(--muted); }
+.screen {
+  display: grid; grid-template-columns: 34% 1fr; grid-template-rows: auto auto; gap: 8px;
+  background: #0f1217; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 12px 0;
+  font-size: 13px;
+}
+.screen .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.screen .pane b { color: var(--accent); }
+.screen .left { grid-row: 1 / span 2; }
+.screen .left div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.screen .left div:last-child { border-bottom: 0; }
+.kbd { font: 12px Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); }
+.muted { color: var(--muted); }
+footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 40px; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; }
+  main { padding: 24px 18px 60px; }
+  .screen { grid-template-columns: 1fr; }
+  .screen .left { grid-row: auto; }
+}
+@media print {
+  body { background: #fff; color: #000; }
+  nav, .copy { display: none; }
+  .layout { display: block; }
+  .cmd, .note, .warn, .tip, th, .flow .st, .screen, .screen .pane { background: #f6f6f6 !important; color: #000; border-color: #ccc; }
+  .cmd pre, code { color: #000; }
+  a { color: #000; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand"><span>☄</span> Meteor Detector</div>
+  <div class="ver">使い方ガイド</div>
+  <ol id="toc">
+    <li><a href="#overview">できること</a></li>
+    <li><a href="#setup">セットアップ(初回のみ)</a></li>
+    <li><a href="#launch">起動</a></li>
+    <li><a href="#screen">画面の構成</a></li>
+    <li><a href="#basic">基本の流れ</a></li>
+    <li><a href="#export">書き出しの設定</a></li>
+    <li><a href="#box">流星を囲む枠</a></li>
+    <li><a href="#clock">撮影時刻と時計の補正</a></li>
+    <li><a href="#batch">一括処理(SDカード)</a></li>
+    <li><a href="#resume">中断と再開</a></li>
+    <li><a href="#speed">速さの設定</a></li>
+    <li><a href="#files">出力されるファイル</a></li>
+    <li><a href="#cli">コマンドラインで使う</a></li>
+    <li><a href="#trouble">困ったとき</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1><span class="star">☄</span> Meteor Detector 使い方</h1>
+<p class="lead">夜間に撮影した星空動画から流星を自動で見つけ、動画クリップと静止画を書き出すアプリです。</p>
+
+<!-- 1 -->
+<section id="overview">
+<h2>できること</h2>
+<ul>
+  <li><b>流星の自動検出</b> — 動画を最後まで解析し、流星の時刻と位置を一覧にします。飛行機(点滅しながら一定速度で移動)・人工衛星(長く続く光跡)・ノイズは自動で除外します。</li>
+  <li><b>動画クリップ</b> — 流星の前後(既定は1秒ずつ)を切り出した MP4。</li>
+  <li><b>静止画</b> — 流星が写っているフレームを比較明合成した1枚(16bit TIFF / PNG / JPEG)。</li>
+  <li><b>まとめ動画</b> — 静止画を数秒見せてから動画を続ける1本。流星の場所を楕円や四角で囲めます。</li>
+  <li><b>撮影時刻の表示</b> — カメラの XML(例 <code>C0085M01.XML</code>)から撮影時刻を読み、画面下部に 1/100 秒単位で表示。カメラ時計のずれも補正できます。</li>
+  <li><b>一括処理</b> — SDカードのフォルダなど、複数の動画を確認なしでまとめて処理。</li>
+  <li><b>中断と再開</b> — 途中で止めても、続きから再開できます。</li>
+</ul>
+</section>
+
+<!-- 2 -->
+<section id="setup">
+<h2>セットアップ(初回のみ)</h2>
+<p>ターミナルでプロジェクトフォルダに移動し、セットアップスクリプトを実行します。Homebrew で <code>uv</code> と <code>ffmpeg</code> を入れ、Python の実行環境を作ります。</p>
+<div class="cmd"><pre>cd ~/Documents/"Claud Code"/meteor-detector
+./setup.sh</pre></div>
+<p>続けて、お使いの Mac でいちばん速い読み込み設定を測っておくと、以後の検出が自動でその設定になります(数分かかります)。</p>
+<div class="cmd"><pre>uv run meteor bench '/Volumes/…/C0085.MP4' --no-legacy</pre></div>
+<div class="note"><b>更新したあと</b>アプリのファイルを更新したときに部品(ライブラリ)が増えている場合は <code>uv sync --all-groups</code> を実行してください。</div>
+</section>
+
+<!-- 3 -->
+<section id="launch">
+<h2>起動</h2>
+<ul>
+  <li>Finder でプロジェクトフォルダの <b><code>MeteorDetector.command</code></b> をダブルクリック</li>
+  <li>または、ターミナルで <code>uv run meteor-gui</code></li>
+</ul>
+<p>設定(感度・書き出しの設定・枠のお気に入りなど)は終了時に保存され、次回もそのまま使えます。</p>
+</section>
+
+<!-- 4 -->
+<section id="screen">
+<h2>画面の構成</h2>
+<div class="screen">
+  <div class="pane left">
+    <div><b>動画</b> — 動画を開く・情報(解像度、撮影開始時刻、機種)</div>
+    <div><b>検出</b> — 範囲・感度・最小の長さ・解析解像度・並列数・読み込み方式・自動書き出し・検出開始/中止</div>
+    <div><b>カメラ時計の補正</b> — ずれ(秒)/正しい時刻から計算</div>
+    <div><b>書き出し</b> — 出力フォルダ・書き出す内容・枠・時刻表示・形式・余白・書き出し/中止</div>
+  </div>
+  <div class="pane"><b>右上のタブ</b><br>「検出結果」… 流星の一覧(サムネイル、動画位置、撮影時刻、長さ、判定、採用チェック)<br>「一括処理」… 複数の動画をまとめて処理</div>
+  <div class="pane"><b>右下のプレビュー</b><br>「静止画 (比較明)」… 選んだ流星の合成画像(枠の設定もそのまま表示)<br>「動画」… 流星の前後をくり返し再生</div>
+</div>
+</section>
+
+<!-- 5 -->
+<section id="basic">
+<h2>基本の流れ(1本ずつ確認しながら)</h2>
+<div class="flow">
+  <div class="st">① 動画を開く<small>⌘O</small></div><span class="ar">→</span>
+  <div class="st">② 検出<small>検出開始</small></div><span class="ar">→</span>
+  <div class="st">③ 確認・取捨<small>チェックを付ける</small></div><span class="ar">→</span>
+  <div class="st">④ 時計補正<small>必要なときだけ</small></div><span class="ar">→</span>
+  <div class="st">⑤ 書き出し<small>チェックした流星</small></div>
+</div>
+
+<h3>① 動画を開く</h3>
+<p>「動画を開く…」(<span class="kbd">⌘</span><span class="kbd">O</span>)で動画を選びます。SDカードから直接開けます。同じフォルダにカメラの XML があれば撮影時刻を読み込みます。</p>
+
+<h3>② 検出</h3>
+<table>
+<tr><th>項目</th><th>説明</th><th>既定</th></tr>
+<tr><td>開始位置・終了位置</td><td>一部だけ検出するとき。<code>3:00</code>、<code>1:02:03</code>、<code>184.2</code>(秒)の形で入力。空欄なら全体</td><td>全体</td></tr>
+<tr><td>感度 (閾値σ)</td><td>小さいほど暗い流星も拾うが、誤検出も増える</td><td>6.0</td></tr>
+<tr><td>最小の長さ</td><td>これより短い線は無視(元の解像度での px)</td><td>25 px</td></tr>
+<tr><td>解析解像度</td><td>1/2(標準)・1/4(高速)・等倍(高精度・低速)</td><td>1/2</td></tr>
+<tr><td>並列数</td><td>同時に解析する数。「自動」は bench の結果</td><td>自動</td></tr>
+<tr><td>読み込み方式</td><td>ソフトウェア/ハードウェア/ハードウェア + GPU で縮小。「自動」は bench の結果</td><td>自動</td></tr>
+<tr><td>飛行機・人工衛星を除外</td><td>点滅しながら移動する光・長く続く光跡を除外</td><td>オン</td></tr>
+<tr><td>検出後、確認せずにすべて書き出す</td><td>検出が終わり次第、書き出し設定で自動的に書き出す</td><td>オフ</td></tr>
+</table>
+<p>「検出開始」を押すと進み具合と残り時間が表示されます。「中止」でいつでも止められます(<a href="#resume">続きから再開</a>できます)。</p>
+
+<h3>③ 確認・取捨</h3>
+<ul>
+  <li>一覧で流星を選ぶと、右下に比較明合成の静止画が出ます。「動画」タブでは流星の前後をくり返し再生します。</li>
+  <li>書き出したい流星の「採用」にチェックを付けます(流星と判定したものは最初からチェック済み)。「すべてチェック」「すべて外す」も使えます。</li>
+  <li><b>「除外された候補も表示」</b>をオンにすると、飛行機・ノイズとして除外されたものも出ます。見落としがあればチェックを入れて書き出せます。</li>
+</ul>
+
+<h3>④ 時計の補正</h3>
+<p>カメラの時計がずれているときだけ使います。詳しくは <a href="#clock">撮影時刻と時計の補正</a>。</p>
+
+<h3>⑤ 書き出し</h3>
+<p>書き出し欄で内容を選び、「チェックした流星を書き出す」を押します。設定は <a href="#export">書き出しの設定</a> を参照。</p>
+
+<div class="tip"><b>あとから設定を変えて書き出し直す</b>メニュー「ファイル → 検出結果を開く…」(<span class="kbd">⌘</span><span class="kbd">⇧</span><span class="kbd">O</span>)で、書き出し時に保存された <code>…_events.json</code> を開くと、チェック状態・補正値ごと元に戻ります。検出をやり直さずに、書き出しの設定だけ変えて「チェックした流星を書き出す」を押してください(「検出開始」は動画を最初から解析し直すボタンです)。</div>
+</section>
+
+<!-- 6 -->
+<section id="export">
+<h2>書き出しの設定</h2>
+<table>
+<tr><th>項目</th><th>説明</th></tr>
+<tr><td>出力フォルダ</td><td>書き出し先。動画ごとに <code>撮影日_ファイル名</code>(例 <code>20261212_C0085</code>)のフォルダを作ります。既定は <code>~/Movies/MeteorDetector</code>。「開く」で Finder 表示。SDカードのカメラ用フォルダ(PRIVATE・DCIM など)は指定できません</td></tr>
+<tr><td>動画クリップ (.mp4)</td><td>流星の前後を切り出した動画</td></tr>
+<tr><td>静止画 (比較明合成)</td><td>流星のフレームを、直前の背景(ノイズを減らしたもの)に比較明合成した1枚</td></tr>
+<tr><td>静止画 → 動画 を1本にまとめた動画</td><td>静止画を「静止画の表示時間」(既定 1 秒)見せてから、流星の動画を続けます(<code>_combined.mp4</code>)。音声は静止画の分だけ遅らせて合わせます</td></tr>
+<tr><td>静止画の流星を囲む</td><td>まとめ動画の静止画で流星を楕円/四角で囲みます。<a href="#box">詳しく</a></td></tr>
+<tr><td>全流星を1本の動画につなげる</td><td>書き出した動画(まとめ動画があればそちら)を時刻順につなげます(<code>_all_meteors.mp4</code>)</td></tr>
+<tr><td>音声を削除</td><td>動画を無音で書き出します</td></tr>
+<tr><td>撮影時刻を表示</td><td>動画の画面下部に撮影時刻(例 <code>2026-12-12 22:44:54.23 JST</code>)を1フレームごとに表示。静止画には流星が現れた瞬間の時刻を入れます。XML が無い動画では使えません</td></tr>
+<tr><td>静止画の形式</td><td>TIFF(16bit)・PNG・JPEG</td></tr>
+<tr><td>前の余白・後の余白</td><td>流星の前後に付ける秒数(既定 1 秒ずつ)</td></tr>
+<tr><td>書き出し済みのファイルは作り直さない</td><td>中断した書き出しを続きから行うときに使います。設定を変えて作り直すときはオフ</td></tr>
+</table>
+<div class="note"><b>上書きについて</b>同じ出力フォルダに書き出すと、同じ名前のファイルは上書きされます。前の結果を残したいときは出力フォルダを変えてください。</div>
+</section>
+
+<!-- 7 -->
+<section id="box">
+<h2>流星を囲む枠</h2>
+<p>暗い流星はまとめ動画の静止画でも見つけにくいので、検出した流星を枠で囲めます。</p>
+<table>
+<tr><th>項目</th><th>説明</th></tr>
+<tr><td>形</td><td><b>楕円(始点〜終点を囲む)</b> … 流星の流れた向きに沿って、始点と終点を囲む楕円(既定)<br><b>四角</b> … 流星の範囲を囲む長方形</td></tr>
+<tr><td>静止画ファイルにも付ける</td><td>オフなら枠はまとめ動画の静止画だけ(写真はきれいなまま)</td></tr>
+<tr><td>色</td><td>ボタンを押して色を選ぶ</td></tr>
+<tr><td>不透明度・太さ</td><td>5〜100%。太さは「自動」(4K で 6px)または px で指定</td></tr>
+<tr><td>お気に入り</td><td>「登録」で今の形・色・不透明度・太さに名前を付けて保存。一覧から選ぶとすぐ反映。「削除」で消去</td></tr>
+</table>
+<p>設定を変えると、右下の「静止画 (比較明)」のプレビューにすぐ反映されます。</p>
+</section>
+
+<!-- 8 -->
+<section id="clock">
+<h2>撮影時刻と時計の補正</h2>
+<h3>撮影時刻の求め方</h3>
+<p>カメラが動画と一緒に記録する XML(Sony なら <code>C0085M01.XML</code>)の <b>録画開始時刻</b> に、動画の先頭からの経過時間を足して求めます。録画開始時刻は秒単位までしか記録されないため、絶対時刻は最大 1 秒弱ずれることがありますが、流星どうしの時間差は正確です。</p>
+<div class="note"><b>タイムコードは使いません</b>XML のタイムコード(LTC)はカメラ設定によって時刻と無関係なことが多く、23.976p でも 24fps で数えるため実時間からずれていきます。</div>
+
+<h3>カメラ時計がずれているとき</h3>
+<p>「カメラ時計の補正」欄で「補正する」をオンにし、次のどちらかで指定します。<b>正しい時刻 = カメラ時刻 + ずれ</b> です。</p>
+<ol class="steps">
+  <li><b>ずれを秒で入力</b> — 例:カメラが 12.3 秒遅れているなら <code>12.30</code>。</li>
+  <li><b>ある瞬間の正しい時刻から計算</b> — 「動画位置」に動画上の位置(動画プレビューの再生中なら「再生位置」ボタンで入力)、「正しい時刻」にその瞬間の正しい時刻(例 <code>22:45:06.50</code>)を入れて「計算」。補正値が自動で入ります。</li>
+</ol>
+<p>補正後の時刻は一覧・プレビュー・書き出したすべてのファイルに反映され、検出結果(JSON)にも保存されます。一括処理では、補正をオンにしていればその値を全動画に適用します。</p>
+</section>
+
+<!-- 9 -->
+<section id="batch">
+<h2>一括処理(SDカードなど)</h2>
+<p>右上の <b>「一括処理」タブ</b> で、複数の動画を確認なしで「検出 → 書き出し」まで行います。</p>
+<ol class="steps">
+  <li>左側で検出・時計補正・書き出しの設定をしておく</li>
+  <li>「動画を追加…」または「フォルダを追加…」(例:SDカードの <code>PRIVATE/M4ROOT/CLIP</code>)。フォルダは中の動画をすべて追加します(macOS の <code>._</code> ファイルは無視)</li>
+  <li>「一括処理を開始」。進み具合と記録がタブ内に表示されます</li>
+</ol>
+<p>「完了済みの動画はスキップ」(既定オン)により、もう一度開始すると終わった動画は飛ばし、途中の動画は続きから処理します。設定を変えて全部作り直したいときはオフにしてください。</p>
+<div class="warn"><b>SDカードについて</b>SDカードから直接読み込めますが、カードの中(PRIVATE・DCIM など)には書き出しません。書き出しは必ず Mac 側の出力フォルダに行われます。</div>
+</section>
+
+<!-- 10 -->
+<section id="resume">
+<h2>中断と再開</h2>
+<table>
+<tr><th>止めたい処理</th><th>止め方</th><th>続きから再開するには</th></tr>
+<tr><td>検出</td><td>検出欄の「中止」</td><td>もう一度「検出開始」→「続きから再開」(同じ動画・同じ検出設定のとき)</td></tr>
+<tr><td>書き出し</td><td>書き出し欄の「中止」</td><td>「書き出し済みのファイルは作り直さない」をオンにしてもう一度書き出す</td></tr>
+<tr><td>一括処理</td><td>一括処理タブの「中止」</td><td>「完了済みの動画はスキップ」をオンのまま「一括処理を開始」</td></tr>
+<tr><td>コマンド</td><td><span class="kbd">control</span> + <span class="kbd">C</span></td><td>同じコマンドをもう一度実行</td></tr>
+</table>
+<ul>
+  <li>検出は約30秒の区間ごとに進み、終わった区間は出力フォルダの <code>…_detect_progress.json</code> に保存されます(最後まで終わると自動で削除)。中止すると、それまでの区間で見つかった流星が一覧に出ます。</li>
+  <li>書き出し中のファイルは <code>….part.mp4</code> などの一時ファイルに書き、完成してから正式な名前になります。中断しても壊れたファイルは残りません。</li>
+</ul>
+</section>
+
+<!-- 11 -->
+<section id="speed">
+<h2>速さの設定</h2>
+<p>検出は、動画を約30秒の区間に分けて複数のプロセスで同時に解析します。動画の読み込みは ffmpeg で縮小・グレー化してから受け取り、Mac ではハードウェアデコード(VideoToolbox)も使えます。</p>
+<table>
+<tr><th>読み込み方式</th><th>内容</th></tr>
+<tr><td>ソフトウェア</td><td>CPU でデコード</td></tr>
+<tr><td>ハードウェア (VideoToolbox)</td><td>Apple Silicon の動画回路でデコード</td></tr>
+<tr><td>ハードウェア + GPU で縮小</td><td>デコードに加えて縮小も GPU で行う(取り出すデータが約1/4)</td></tr>
+</table>
+<p>最速の組み合わせは Mac の機種や動画によって違うので、<code>meteor bench</code> で測ると、いちばん速い設定が保存され、以後「自動」で使われます。</p>
+<div class="cmd"><pre>uv run meteor bench '/Volumes/2T SSD 01/2026.12.13 ふたご座流星群/C0085.MP4' --no-legacy</pre></div>
+<p class="muted">参考(MacBook Pro・CPU 8コア、4K 23.976p):ハードウェア + GPU で縮小・4並列で 113.7 fps、43分の動画を約9分で検出(従来方式の約8.8倍)。</p>
+</section>
+
+<!-- 12 -->
+<section id="files">
+<h2>出力されるファイル</h2>
+<p>GUI・一括処理では <code>出力フォルダ/撮影日_ファイル名/</code> の中に作られます(例 <code>~/Movies/MeteorDetector/20261212_C0085/</code>)。</p>
+<table>
+<tr><th>ファイル</th><th>内容</th></tr>
+<tr><td><code>C0085_meteor001.mp4</code></td><td>動画クリップ(流星の前後)</td></tr>
+<tr><td><code>C0085_meteor001.tif</code>(.png/.jpg)</td><td>静止画(比較明合成)</td></tr>
+<tr><td><code>C0085_meteor001_combined.mp4</code></td><td>静止画 → 動画 のまとめ動画</td></tr>
+<tr><td><code>C0085_all_meteors.mp4</code></td><td>全流星をつなげた動画</td></tr>
+<tr><td><code>C0085_events.json</code></td><td>検出結果(流星の時刻・位置・除外された候補・時計補正値)。「検出結果を開く」で読み込めます</td></tr>
+<tr><td><code>C0085_detect_progress.json</code></td><td>検出の途中経過(中断したときだけ。完了すると消えます)</td></tr>
+</table>
+<p>流星の番号(001, 002…)は、書き出した流星を時刻順に並べた番号です。</p>
+</section>
+
+<!-- 13 -->
+<section id="cli">
+<h2>コマンドラインで使う</h2>
+<p>すべての機能はターミナルからも使えます。プロジェクトフォルダで <code>uv run meteor コマンド</code> の形で実行します。各コマンドの全オプションは <code>uv run meteor コマンド --help</code> で表示できます。</p>
+
+<h3>よく使う例</h3>
+<div class="cmd"><pre># 動画の情報(解像度・長さ・録画開始時刻・機種)
+uv run meteor info '/Volumes/…/C0085.MP4'
+
+# SDカードの動画をまとめて処理(確認なし)
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP
+
+# まとめ動画(静止画2秒)+ 楕円の枠 + 全流星を1本に + 無音
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP \
+  --combined --still-sec 2 --box --digest --no-audio
+
+# 1本を検出 → 書き出し(一部の範囲だけ)
+uv run meteor run '/Volumes/…/C0085.MP4' --start 170 --end 200
+
+# 検出結果を使って設定を変えて書き出し直す
+uv run meteor extract ~/Movies/MeteorDetector/20261212_C0085/C0085_events.json \
+  -o ~/Movies/MeteorDetector/20261212_C0085_v2 --format png --no-timestamp
+
+# カメラ時計の補正(+12.3 秒 / ある瞬間の正しい時刻から計算)
+uv run meteor batch /Volumes/…/CLIP --clock-offset 12.3
+uv run meteor run '/Volumes/…/C0085.MP4' --true-time 22:45:06.50 --at 184.18
+
+# 指定区間の比較明合成の静止画
+uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o stack.tif</pre></div>
+
+<h3>コマンド一覧</h3>
+<table>
+<tr><th>コマンド</th><th>内容</th></tr>
+<tr><td><code>info</code></td><td>動画の基本情報を表示</td></tr>
+<tr><td><code>detect</code></td><td>検出して JSON に保存(<span class="kbd">control</span>+<span class="kbd">C</span> で中断しても同じコマンドで再開)</td></tr>
+<tr><td><code>extract</code></td><td>検出結果(JSON)からクリップ・静止画などを書き出す</td></tr>
+<tr><td><code>run</code></td><td>検出 → 書き出し を一度に(既定の出力先は <code>output/</code>)</td></tr>
+<tr><td><code>batch</code></td><td>複数の動画・フォルダをまとめて確認なしで処理(既定の出力先は <code>~/Movies/MeteorDetector</code>)</td></tr>
+<tr><td><code>still</code></td><td>指定区間のフレームを合成した静止画(max=比較明 / mean / median / single)</td></tr>
+<tr><td><code>bench</code></td><td>読み込み方式・並列数ごとの速さを測り、最速の設定を保存</td></tr>
+</table>
+
+<h3>主なオプション</h3>
+<table>
+<tr><th>オプション</th><th>内容</th><th>使えるコマンド</th></tr>
+<tr><td><code>--sigma</code> / <code>--min-line</code> / <code>--scale</code></td><td>感度 / 最小の長さ(px)/ 解析時の縮小率</td><td>detect, run, batch</td></tr>
+<tr><td><code>--start</code> / <code>--end</code></td><td>検出する範囲(秒)</td><td>detect, run</td></tr>
+<tr><td><code>--workers</code> / <code>--hwaccel</code></td><td>並列数(0=自動)/ 読み込み方式(auto・none・videotoolbox・videotoolbox_gpu)</td><td>detect, run, batch</td></tr>
+<tr><td><code>--clock-offset</code></td><td>時計の補正(秒)</td><td>detect, extract, run, batch</td></tr>
+<tr><td><code>--true-time</code> + <code>--at</code></td><td>ある瞬間の正しい時刻から補正値を計算</td><td>detect, extract, run</td></tr>
+<tr><td><code>--no-timestamp</code></td><td>撮影時刻を表示しない</td><td>extract, run, batch</td></tr>
+<tr><td><code>--format</code> / <code>--pre</code> / <code>--post</code></td><td>静止画の形式 / 前後の余白(秒)</td><td>extract, batch(run は TIFF・前後1秒で固定)</td></tr>
+<tr><td><code>--no-clip</code> / <code>--no-still</code></td><td>クリップ / 静止画を書き出さない</td><td>batch(extract は <code>--no-still</code>)</td></tr>
+<tr><td><code>--combined</code> + <code>--still-sec</code></td><td>まとめ動画と、その静止画の表示時間</td><td>extract, run, batch</td></tr>
+<tr><td><code>--box</code></td><td>枠を付ける。<code>--box-shape ellipse|rect</code>、<code>--box-color "#FFD200"</code>、<code>--box-opacity 0.8</code>、<code>--box-width 0</code>(自動)、<code>--box-on-still</code></td><td>extract, run, batch</td></tr>
+<tr><td><code>--digest</code></td><td>全流星を1本の動画に</td><td>extract, run, batch</td></tr>
+<tr><td><code>--no-audio</code></td><td>無音で書き出す</td><td>extract, run, batch</td></tr>
+<tr><td><code>--skip-existing</code></td><td>すでにあるファイルは作り直さない</td><td>extract, run, batch</td></tr>
+<tr><td><code>--no-skip-done</code></td><td>完了済みの動画も作り直す</td><td>batch</td></tr>
+<tr><td><code>--no-resume</code></td><td>途中経過を使わず最初から検出</td><td>detect</td></tr>
+</table>
+</section>
+
+<!-- 14 -->
+<section id="trouble">
+<h2>困ったとき</h2>
+<table>
+<tr><th>症状</th><th>対処</th></tr>
+<tr><td>流星が 0 件</td><td>その範囲に流星が無い場合もあります。暗い流星を拾いたいときは「感度」を小さく(例 5.0)、「解析解像度」を等倍に。範囲を指定してまず数分だけ試すと早く確認できます</td></tr>
+<tr><td>誤検出が多い</td><td>「感度」を大きく(例 7〜8)、「最小の長さ」を大きく。「除外された候補も表示」で何が除外されているか確認できます</td></tr>
+<tr><td>撮影時刻が表示されない</td><td>動画と同じフォルダにカメラの XML(<code>C0085M01.XML</code> など)が必要です。動画だけコピーした場合は XML も一緒にコピーしてください</td></tr>
+<tr><td>時刻が実際とずれている</td><td><a href="#clock">時計の補正</a>を使ってください</td></tr>
+<tr><td>「ffmpeg が失敗しました」と出る</td><td>表示されたメッセージを確認してください。ffmpeg が無い場合は <code>brew install ffmpeg</code></td></tr>
+<tr><td>検出が遅い</td><td><code>meteor bench</code> で最速の設定を保存してください。「解析解像度」を 1/4 にするとさらに速くなります(暗い流星は見落としやすくなります)</td></tr>
+<tr><td>出力先を SD カードにできない</td><td>カメラ用フォルダへの書き込みは、カメラがカードを読めなくなるおそれがあるため禁止しています。Mac 側のフォルダを指定してください</td></tr>
+<tr><td>「続きから再開」が出ない</td><td>前回と動画・検出設定・範囲が同じときだけ再開できます。違う場合は最初から検出します</td></tr>
+</table>
+</section>
+
+<footer>Meteor Detector 使い方ガイド ・ プロジェクト:<code>~/Documents/Claud Code/meteor-detector</code> ・ 詳しい技術情報は README.md を参照</footer>
+</main>
+</div>
+
+<script>
+// コードブロックにコピー用ボタンを付ける
+document.querySelectorAll(".cmd").forEach(function (box) {
+  var btn = document.createElement("button");
+  btn.className = "copy"; btn.textContent = "コピー";
+  btn.addEventListener("click", function () {
+    var text = box.querySelector("pre").innerText;
+    var done = function () { btn.textContent = "コピーしました"; btn.classList.add("done");
+      setTimeout(function () { btn.textContent = "コピー"; btn.classList.remove("done"); }, 1500); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+  });
+  box.appendChild(btn);
+});
+// 目次:今読んでいる章を強調
+var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+var secs = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+function mark() {
+  var y = window.scrollY + 120, cur = 0;
+  secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+  links.forEach(function (a, i) { a.classList.toggle("active", i === cur); });
+}
+window.addEventListener("scroll", mark, { passive: true }); mark();
+</script>
+</body>
+</html>
