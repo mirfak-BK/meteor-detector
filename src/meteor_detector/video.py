@@ -7,6 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .i18n import T
+
 
 @dataclass
 class VideoInfo:
@@ -20,7 +22,7 @@ class VideoInfo:
 def probe(path: Path) -> VideoInfo:
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
-        raise RuntimeError(f"動画を開けません: {path}")
+        raise RuntimeError(T("動画を開けません: {0}").format(path))
     info = VideoInfo(
         path=path,
         width=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
@@ -53,7 +55,7 @@ def iter_frames_opencv(path: Path, start: int = 0,
     """OpenCV で読む(ffmpeg が無いとき・従来方式との比較用)。"""
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
-        raise RuntimeError(f"動画を開けません: {path}")
+        raise RuntimeError(T("動画を開けません: {0}").format(path))
     if start > 0:
         cap.set(cv2.CAP_PROP_POS_FRAMES, start)
     idx = start
@@ -80,10 +82,10 @@ def ffmpeg_exe() -> str | None:
 
 
 HWACCEL_LABELS = {
-    "auto": "自動",
-    "none": "ソフトウェア",
-    "videotoolbox": "ハードウェア (VideoToolbox)",
-    "videotoolbox_gpu": "ハードウェア + GPU で縮小",
+    "auto": T("自動"),
+    "none": T("ソフトウェア"),
+    "videotoolbox": T("ハードウェア (VideoToolbox)"),
+    "videotoolbox_gpu": T("ハードウェア + GPU で縮小"),
 }
 
 
@@ -200,7 +202,7 @@ def _ffmpeg_frames(path: Path, start: int, end: int | None, mode: str, fps: floa
 
     exe = ffmpeg_exe()
     if exe is None:
-        raise RuntimeError("ffmpeg が見つかりません")
+        raise RuntimeError(T("ffmpeg が見つかりません"))
     cmd = [exe, "-nostdin", "-loglevel", "error", *hwaccel_args(mode)]
     if start > 0:
         # 半フレーム手前の時刻を指定すると、ちょうど start 番目(時刻 start/fps)のフレームから出てくる
@@ -232,7 +234,7 @@ def _ffmpeg_frames(path: Path, start: int, end: int | None, mode: str, fps: floa
         proc.stderr.close()
         proc.wait()
         if idx == start and err:
-            raise RuntimeError(f"ffmpeg で動画を読めません: {err[-500:]}")
+            raise RuntimeError(T("ffmpeg で動画を読めません: {0}").format(err[-500:]))
 
 
 def opencv_gray(frame: np.ndarray, width: int, height: int) -> np.ndarray:

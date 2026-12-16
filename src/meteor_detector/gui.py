@@ -37,6 +37,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QColor,
     QDesktopServices,
     QIcon,
@@ -116,6 +117,9 @@ from .extract import (
     selected_digest_path,
     selected_segments,
 )
+from .i18n import T
+from .i18n import save_choice as save_language
+from .i18n import saved_choice as saved_language
 from .meta import ClipMeta, load_meta
 from .models import LineHit, MeteorEvent, fresh_train, load_events, load_json, save_events
 from .stamp import DEFAULT_BOX_COLOR, highlight_shape
@@ -139,21 +143,21 @@ except ImportError:  # pragma: no cover  (動画プレビューなしで動か�
 
 APP_NAME = "Meteor Detector"
 REJECT_LABELS = {
-    None: "流星",
-    "track": "除外: 飛行機・衛星",
-    "long": "除外: 長時間の光跡",
-    "noise": "除外: ノイズ",
+    None: T("流星"),
+    "track": T("除外: 飛行機・衛星"),
+    "long": T("除外: 長時間の光跡"),
+    "noise": T("除外: ノイズ"),
 }
 FORMATS = {"TIFF (16bit)": "tif", "PNG": "png", "JPEG": "jpg"}
-BOX_SHAPES = {"楕円 (始点〜終点を囲む)": "ellipse", "四角": "rect"}
+BOX_SHAPES = {T("楕円 (始点〜終点を囲む)"): "ellipse", T("四角"): "rect"}
 DEFAULT_BOX_FAVORITES = [
-    {"name": "黄色 (標準)", "shape": "ellipse", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
-    {"name": "赤・太め", "shape": "ellipse", "color": "#FF3B30", "opacity": 0.7, "thickness": 10},
-    {"name": "水色・控えめ", "shape": "ellipse", "color": "#5AC8FA", "opacity": 0.5, "thickness": 0},
-    {"name": "白・細め", "shape": "ellipse", "color": "#FFFFFF", "opacity": 0.6, "thickness": 3},
-    {"name": "黄色の四角", "shape": "rect", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
+    {"name": T("黄色 (標準)"), "shape": "ellipse", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
+    {"name": T("赤・太め"), "shape": "ellipse", "color": "#FF3B30", "opacity": 0.7, "thickness": 10},
+    {"name": T("水色・控えめ"), "shape": "ellipse", "color": "#5AC8FA", "opacity": 0.5, "thickness": 0},
+    {"name": T("白・細め"), "shape": "ellipse", "color": "#FFFFFF", "opacity": 0.6, "thickness": 3},
+    {"name": T("黄色の四角"), "shape": "rect", "color": "#FFD200", "opacity": 0.8, "thickness": 0},
 ]
-SCALES = {"1/2 (標準)": 0.5, "1/4 (高速)": 0.25, "等倍 (高精度・低速)": 1.0}
+SCALES = {T("1/2 (標準)"): 0.5, T("1/4 (高速)"): 0.25, T("等倍 (高精度・低速)"): 1.0}
 
 
 # ---------------------------------------------------------------- 時間の表記
@@ -212,7 +216,7 @@ def event_images(info: VideoInfo, ev: MeteorEvent) -> tuple[np.ndarray, np.ndarr
     for _, f in iter_frames(info.path, ev.start_frame, ev.end_frame + 1):
         acc = f if acc is None else np.maximum(acc, f)
     if acc is None:
-        raise RuntimeError("フレームを読めませんでした")
+        raise RuntimeError(T("フレームを読めませんでした"))
     rgb = cv2.cvtColor(acc, cv2.COLOR_BGR2RGB)
     h, w = rgb.shape[:2]
     x, y, bw, bh = ev.bbox
@@ -282,7 +286,7 @@ class ThumbWorker(QObject):
             try:
                 thumb, prev = event_images(self.info, ev)
             except Exception as e:  # noqa: BLE001  プレビューが作れなくても続行
-                print(f"#{ev.id} のプレビューを作れませんでした: {e}", file=sys.stderr)
+                print(T("#{0} のプレビューを作れませんでした: {1}").format(ev.id, e), file=sys.stderr)
                 continue
             self.image.emit(uid, thumb, prev)
         self.finished.emit()
@@ -334,7 +338,7 @@ class ExportWorker(QObject):
             for i, ev in enumerate(self.events):
                 if self._cancel:
                     raise ExportCancelled()
-                self.progress.emit(i, n, f"#{ev.id} を書き出し中…")
+                self.progress.emit(i, n, T("#{0} を書き出し中…").format(ev.id))
                 # まとめた・元に戻した流星は、前のファイルが別の流星の分なので必ず作り直す
                 redo = ev.id in self.opts.get("redo_ids", ())
                 self._put_aside(event_files(self.outdir, self.info.path, ev.id,
@@ -350,22 +354,22 @@ class ExportWorker(QObject):
                                            bool(self.opts.get("combined")))
                         or digest_segments(written))
                 if segs:
-                    self.progress.emit(n, n, "全流星を1本につなげています…")
+                    self.progress.emit(n, n, T("全流星を1本につなげています…"))
                     written.append(make_digest(segs, digest_path(self.outdir, self.info.path)))
             if self.opts.get("digest_checked"):
                 segs, missing = selected_segments(
                     self.outdir, self.info.path, [ev.id for ev in self.events],
                     bool(self.opts.get("combined")))
                 if missing:
-                    raise RuntimeError("つなげる動画が見つかりません: 番号 "
+                    raise RuntimeError(T("つなげる動画が見つかりません: 番号 ")
                                        + ", ".join(f"{i:03d}" for i in missing)
-                                       + "(「流星の前後の動画」か「静止画 → 動画」を書き出してください)")
-                self.progress.emit(n, n, "チェックした流星を1本につなげています…")
+                                       + T("(「流星の前後の動画」か「静止画 → 動画」を書き出してください)"))
+                self.progress.emit(n, n, T("チェックした流星を1本につなげています…"))
                 sel = selected_digest_path(self.outdir, self.info.path,
                                            str(self.opts.get("digest_name", "")))
                 self._put_aside([sel])
                 written.append(make_digest(segs, sel))
-            self.progress.emit(n, n, "完了")
+            self.progress.emit(n, n, T("完了"))
         except ExportCancelled:
             self.cancelled.emit(written)
         except Exception as e:  # noqa: BLE001
@@ -475,12 +479,12 @@ class BatchWorker(QObject):
                                   hwaccel=self.hwaccel, on_count=self.count.emit)
                 results.append(r)
                 if not r.skipped:
-                    self.log.emit(f"  → {r.outdir}  ({len(r.files)} ファイル)")
+                    self.log.emit(T("  → {0}  ({1} ファイル)").format(r.outdir, len(r.files)))
             except (DetectionCancelled, ExportCancelled):
-                self.log.emit("  中止しました (途中経過は保存済み。もう一度「一括処理を開始」で続きから)")
+                self.log.emit(T("  中止しました (途中経過は保存済み。もう一度「一括処理を開始」で続きから)"))
                 break
             except Exception as e:  # noqa: BLE001  1本の失敗で全体を止めない
-                self.log.emit(f"  エラー: {type(e).__name__}: {e}")
+                self.log.emit(T("  エラー: {0}: {1}").format(type(e).__name__, e))
                 results.append(VideoResult(v, error=str(e)))
         self.finished.emit(results)
 
@@ -590,8 +594,8 @@ SORT_KEYS = {1: lambda ev: ev.export_id or 10 ** 9, 5: lambda ev: ev.duration_se
              6: lambda ev: ev.extent, 7: lambda ev: ev.peak_brightness}
 
 class MainWindow(QMainWindow):
-    COLS = ("採用", "番号", "サムネイル", "動画位置", "撮影時刻", "長さ", "大きさ", "明るさ",
-            "判定", "後の余白")
+    COLS = (T("採用"), T("番号"), T("サムネイル"), T("動画位置"), T("撮影時刻"), T("長さ"), T("大きさ"), T("明るさ"),
+            T("判定"), T("後の余白"))
     POST_COL = 9
 
     def __init__(self):
@@ -624,30 +628,46 @@ class MainWindow(QMainWindow):
         splitter.setSizes([490, 1010])
         self.setCentralWidget(splitter)
         guard_wheel(self)  # 右側の欄も
-        self.statusBar().showMessage("動画を開いてください (⌘O)")
+        self.statusBar().showMessage(T("動画を開いてください (⌘O)"))
         self._update_enabled()
 
     # ---------- UI 構築
     def _build_menu(self) -> None:
-        m = self.menuBar().addMenu("ファイル")
-        for text, key, slot in [("動画を開く…", "Ctrl+O", self.open_video_dialog),
-                                ("検出結果を開く…", "Ctrl+Shift+O", self.open_results_dialog),
-                                ("検出結果を保存…", "Ctrl+S", self.save_results_dialog)]:
+        m = self.menuBar().addMenu(T("ファイル"))
+        for text, key, slot in [(T("動画を開く…"), "Ctrl+O", self.open_video_dialog),
+                                (T("検出結果を開く…"), "Ctrl+Shift+O", self.open_results_dialog),
+                                (T("検出結果を保存…"), "Ctrl+S", self.save_results_dialog)]:
             a = QAction(text, self)
             a.setShortcut(key)
             a.triggered.connect(slot)
             m.addAction(a)
+        # 表示言語(どちらの言語でも読めるよう、両方の言葉で書く)
+        lm = self.menuBar().addMenu("言語 / Language")
+        group = QActionGroup(self)
+        current = saved_language()
+        for code, label in [("auto", "自動 (Mac の言語) / Automatic"), ("ja", "日本語"),
+                            ("en", "English")]:
+            a = QAction(label, self, checkable=True)
+            a.setChecked(code == current)
+            a.triggered.connect(lambda _=False, c=code: self._set_language(c))
+            group.addAction(a)
+            lm.addAction(a)
+
+    def _set_language(self, code: str) -> None:
+        save_language(code)
+        QMessageBox.information(self, APP_NAME, "次に起動したときから、この言語で表示します。\n"
+                                "The new language is used from the next launch.")
 
     def _build_left(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
 
         # 動画
-        g = QGroupBox("動画")
+        g = QGroupBox(T("動画"))
         gl = QVBoxLayout(g)
-        self.btn_open = QPushButton("動画を開く…")
+        self.btn_open = QPushButton(T("動画を開く…"))
         self.btn_open.clicked.connect(self.open_video_dialog)
-        self.lbl_video = QLabel("(未選択)")
+        self.lbl_video = QLabel(T("(未選択)"))
         self.lbl_video.setWordWrap(True)
         self.lbl_video.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         gl.addWidget(self.btn_open)
@@ -655,82 +675,82 @@ class MainWindow(QMainWindow):
         v.addWidget(g)
 
         # 検出
-        g = QGroupBox("検出")
+        g = QGroupBox(T("検出"))
         f = QFormLayout(g)
         self.ed_start = QLineEdit()
-        self.ed_start.setPlaceholderText("先頭から (例 3:00)")
+        self.ed_start.setPlaceholderText(T("先頭から (例 3:00)"))
         self.ed_end = QLineEdit()
-        self.ed_end.setPlaceholderText("最後まで (例 15:30)")
+        self.ed_end.setPlaceholderText(T("最後まで (例 15:30)"))
         self.sp_sigma = QDoubleSpinBox(minimum=2.0, maximum=20.0, singleStep=0.5, value=6.0)
-        self.sp_sigma.setToolTip("小さいほど暗い流星も拾うが誤検出が増える")
+        self.sp_sigma.setToolTip(T("小さいほど暗い流星も拾うが誤検出が増える"))
         self.sp_minline = QSpinBox(minimum=5, maximum=500, value=25, suffix=" px")
-        self.sp_minline.setToolTip("流星の線として拾う最小の長さ(1フレームで写る線分、元の解像度)")
+        self.sp_minline.setToolTip(T("流星の線として拾う最小の長さ(1フレームで写る線分、元の解像度)"))
         self.sp_minext = QSpinBox(minimum=10, maximum=2000, value=60, suffix=" px")
-        self.sp_minext.setToolTip("流星とみなす最小の大きさ(流れた範囲全体の対角、元の解像度)。"
-                                  "これより短い光は流星にしない")
+        self.sp_minext.setToolTip(T("流星とみなす最小の大きさ(流れた範囲全体の対角、元の解像度)。"
+                                  "これより短い光は流星にしない"))
         self.sp_focal = QSpinBox(minimum=8, maximum=600, value=35, suffix=" mm")
-        self.sp_focal.setToolTip("撮影したレンズの焦点距離(フルサイズ換算)。"
-                                 "「合わせる」で、35mm 基準の長さ 25 px / 60 px をこの焦点距離に換算します")
-        self.btn_focal = QPushButton("長さを合わせる")
+        self.sp_focal.setToolTip(T("撮影したレンズの焦点距離(フルサイズ換算)。"
+                                 "「合わせる」で、35mm 基準の長さ 25 px / 60 px をこの焦点距離に換算します"))
+        self.btn_focal = QPushButton(T("長さを合わせる"))
         self.btn_focal.clicked.connect(self._apply_focal)
         self.cb_scale = QComboBox()
         self.cb_scale.addItems(SCALES)
         self.sp_workers = QSpinBox(minimum=0, maximum=max(1, os.cpu_count() or 1), value=0)
-        self.sp_workers.setSpecialValueText(f"自動 ({default_workers()})")
-        self.sp_workers.setToolTip("動画を区間に分けて同時に解析する数。増やすと速くなるが、"
-                                   "そのぶん CPU とメモリを使う")
+        self.sp_workers.setSpecialValueText(T("自動 ({0})").format(default_workers()))
+        self.sp_workers.setToolTip(T("動画を区間に分けて同時に解析する数。増やすと速くなるが、"
+                                   "そのぶん CPU とメモリを使う"))
         self.cb_hwaccel = QComboBox()
         saved = load_speed_config()
         auto_note = (f"{HWACCEL_LABELS[resolve_hwaccel('auto')]}"
-                     + (" ・bench の結果" if saved.get("hwaccel") else ""))
-        self.cb_hwaccel.addItem(f"自動 ({auto_note})", "auto")
+                     + (T(" ・bench の結果") if saved.get("hwaccel") else ""))
+        self.cb_hwaccel.addItem(T("自動 ({0})").format(auto_note), "auto")
         for m in available_hwaccels():
             self.cb_hwaccel.addItem(HWACCEL_LABELS[m], m)
-        self.cb_hwaccel.setToolTip("動画の読み込み方式。いちばん速い方式は "
-                                   "「uv run meteor bench 動画」で測ると自動に設定されます")
-        self.chk_track = QCheckBox("飛行機・人工衛星を除外")
+        self.cb_hwaccel.setToolTip(T("動画の読み込み方式。いちばん速い方式は "
+                                   "「uv run meteor bench 動画」で測ると自動に設定されます"))
+        self.chk_track = QCheckBox(T("飛行機・人工衛星を除外"))
         self.chk_track.setChecked(True)
-        f.addRow("開始位置", self.ed_start)
-        f.addRow("終了位置", self.ed_end)
-        f.addRow("感度 (閾値σ)", self.sp_sigma)
-        f.addRow("最小の長さ (線分)", self.sp_minline)
-        f.addRow("最小の長さ (流星全体)", self.sp_minext)
+        f.addRow(T("開始位置"), self.ed_start)
+        f.addRow(T("終了位置"), self.ed_end)
+        f.addRow(T("感度 (閾値σ)"), self.sp_sigma)
+        f.addRow(T("最小の長さ (線分)"), self.sp_minline)
+        f.addRow(T("最小の長さ (流星全体)"), self.sp_minext)
         hf = QHBoxLayout()
         hf.addWidget(self.sp_focal)
         hf.addWidget(self.btn_focal)
-        f.addRow("レンズの焦点距離", hf)
-        f.addRow("解析解像度", self.cb_scale)
-        f.addRow("並列数", self.sp_workers)
-        f.addRow("読み込み方式", self.cb_hwaccel)
+        f.addRow(T("レンズの焦点距離"), hf)
+        f.addRow(T("解析解像度"), self.cb_scale)
+        f.addRow(T("並列数"), self.sp_workers)
+        f.addRow(T("読み込み方式"), self.cb_hwaccel)
         f.addRow(self.chk_track)
         self.lbl_mask = QLabel("")
         self.lbl_mask.setWordWrap(True)
-        self.lbl_mask.setToolTip("赤く塗った範囲(地上風景など)は流星を探しません")
-        f.addRow("マスク", self.lbl_mask)
+        self.lbl_mask.setToolTip(T("赤く塗った範囲(地上風景など)は流星を探しません"))
+        f.addRow(T("マスク"), self.lbl_mask)
         h = QHBoxLayout()
-        self.btn_mask_edit = QPushButton("描く・直す…")
-        self.btn_mask_edit.setToolTip("動画の画面の上に、検出から除外する範囲(地上風景など)を塗ります")
+        self.btn_mask_edit = QPushButton(T("描く・直す…"))
+        self.btn_mask_edit.setToolTip(T("動画の画面の上に、検出から除外する範囲(地上風景など)を塗ります"))
         self.btn_mask_edit.clicked.connect(self.edit_mask)
-        b_file = QPushButton("ファイル…")
-        b_file.setToolTip("前に作ったマスク画像(白 = 調べる、黒 = 除外)を使います")
+        b_file = QPushButton(T("ファイル…"))
+        b_file.setToolTip(T("前に作ったマスク画像(白 = 調べる、黒 = 除外)を使います"))
         b_file.clicked.connect(self._choose_mask_file)
-        self.btn_mask_off = QPushButton("使わない")
+        self.btn_mask_off = QPushButton(T("使わない"))
         self.btn_mask_off.clicked.connect(lambda: self._set_mask(None))
-        self.btn_mask_select = QPushButton("マスク内の候補を選ぶ")
-        self.btn_mask_select.setToolTip("いまの検出結果のうち、通り道の半分以上がマスク内にある候補を"
-                                        "一覧で選びます(そのまま「選んだ候補を削除」で消せます)")
+        self.btn_mask_select = QPushButton(T("マスク内の候補を選ぶ"))
+        self.btn_mask_select.setToolTip(T("いまの検出結果のうち、通り道の半分以上がマスク内にある候補を"
+                                        "一覧で選びます(そのまま「選んだ候補を削除」で消せます)"))
         self.btn_mask_select.clicked.connect(self._select_masked)
         for b in (self.btn_mask_edit, b_file, self.btn_mask_off):
             h.addWidget(b)
         f.addRow(h)
         f.addRow(self.btn_mask_select)
-        self.chk_auto = QCheckBox("検出後、確認せずにすべて書き出す")
-        self.chk_auto.setToolTip("検出が終わると、流星と判定したものを書き出し設定に従って自動で書き出します")
+        self.chk_auto = QCheckBox(T("検出後、確認せずにすべて書き出す"))
+        self.chk_auto.setToolTip(T("検出が終わると、流星と判定したものを書き出し設定に従って自動で書き出します"))
         f.addRow(self.chk_auto)
         h = QHBoxLayout()
-        self.btn_detect = QPushButton("検出開始")
+        self.btn_detect = QPushButton(T("検出開始"))
         self.btn_detect.clicked.connect(self.start_detect)
-        self.btn_cancel = QPushButton("中止")
+        self.btn_cancel = QPushButton(T("中止"))
         self.btn_cancel.clicked.connect(self.cancel_detect)
         h.addWidget(self.btn_detect)
         h.addWidget(self.btn_cancel)
@@ -742,137 +762,137 @@ class MainWindow(QMainWindow):
         v.addWidget(g)
 
         # 時計補正
-        g = QGroupBox("カメラ時計の補正")
+        g = QGroupBox(T("カメラ時計の補正"))
         f = QFormLayout(g)
-        self.chk_clock = QCheckBox("補正する (正しい時刻 = カメラ時刻 + ずれ)")
+        self.chk_clock = QCheckBox(T("補正する (正しい時刻 = カメラ時刻 + ずれ)"))
         self.chk_clock.toggled.connect(self._clock_changed)
         self.sp_offset = QDoubleSpinBox(minimum=-86400, maximum=86400, decimals=2,
-                                        singleStep=0.1, suffix=" 秒")
+                                        singleStep=0.1, suffix=T(" 秒"))
         self.sp_offset.valueChanged.connect(self._clock_changed)
         f.addRow(self.chk_clock)
-        f.addRow("ずれ", self.sp_offset)
-        sub = QLabel("または、ある瞬間の正しい時刻から計算:")
+        f.addRow(T("ずれ"), self.sp_offset)
+        sub = QLabel(T("または、ある瞬間の正しい時刻から計算:"))
         sub.setStyleSheet("color:#aaa;")
         f.addRow(sub)
         h = QHBoxLayout()
         self.ed_ref_pos = QLineEdit()
-        self.ed_ref_pos.setPlaceholderText("動画位置 例 3:04.18")
+        self.ed_ref_pos.setPlaceholderText(T("動画位置 例 3:04.18"))
         self.ed_ref_pos.textChanged.connect(self._show_ref_camera_time)
-        self.btn_ref_here = QPushButton("再生位置")
-        self.btn_ref_here.setToolTip("動画プレビューの現在位置を入れる")
+        self.btn_ref_here = QPushButton(T("再生位置"))
+        self.btn_ref_here.setToolTip(T("動画プレビューの現在位置を入れる"))
         self.btn_ref_here.clicked.connect(self._ref_from_player)
         h.addWidget(self.ed_ref_pos)
         h.addWidget(self.btn_ref_here)
-        f.addRow("動画位置", h)
+        f.addRow(T("動画位置"), h)
         self.lbl_ref_cam = QLabel("")
         self.lbl_ref_cam.setStyleSheet("color:#aaa;")
-        f.addRow("カメラ時刻", self.lbl_ref_cam)
+        f.addRow(T("カメラ時刻"), self.lbl_ref_cam)
         h = QHBoxLayout()
         self.ed_true = QLineEdit()
-        self.ed_true.setPlaceholderText("例 22:45:06.50")
-        self.btn_calc = QPushButton("計算")
+        self.ed_true.setPlaceholderText(T("例 22:45:06.50"))
+        self.btn_calc = QPushButton(T("計算"))
         self.btn_calc.clicked.connect(self._calc_offset)
         h.addWidget(self.ed_true)
         h.addWidget(self.btn_calc)
-        f.addRow("正しい時刻", h)
+        f.addRow(T("正しい時刻"), h)
         self.lbl_clock = QLabel("")
         self.lbl_clock.setWordWrap(True)
         f.addRow(self.lbl_clock)
         v.addWidget(g)
 
         # 書き出し
-        g = QGroupBox("書き出し")
+        g = QGroupBox(T("書き出し"))
         f = QFormLayout(g)
         h = QHBoxLayout()
         self.ed_out = QLineEdit()
         self.ed_out.textChanged.connect(self._update_out_hint)
-        b = QPushButton("参照…")
+        b = QPushButton(T("参照…"))
         b.clicked.connect(self._choose_outdir)
-        b_open = QPushButton("開く")
-        b_open.setToolTip("Finder で出力フォルダを開く")
+        b_open = QPushButton(T("開く"))
+        b_open.setToolTip(T("Finder で出力フォルダを開く"))
         b_open.clicked.connect(self._open_outdir)
         h.addWidget(self.ed_out)
         h.addWidget(b)
         h.addWidget(b_open)
-        f.addRow("出力フォルダ", h)
+        f.addRow(T("出力フォルダ"), h)
         self.lbl_out_hint = QLabel("")
         self.lbl_out_hint.setWordWrap(True)
         self.lbl_out_hint.setStyleSheet("color:#aaa;")
         f.addRow(self.lbl_out_hint)
-        self.chk_clip = QCheckBox("動画クリップ (.mp4)")
+        self.chk_clip = QCheckBox(T("動画クリップ (.mp4)"))
         self.chk_clip.setChecked(True)
-        self.chk_still = QCheckBox("静止画 (比較明合成)")
+        self.chk_still = QCheckBox(T("静止画 (比較明合成)"))
         self.chk_still.setChecked(True)
-        self.chk_stamp = QCheckBox("撮影時刻を表示 (タイムスタンプ)")
+        self.chk_stamp = QCheckBox(T("撮影時刻を表示 (タイムスタンプ)"))
         self.chk_stamp.setChecked(True)
         self.cb_fmt = QComboBox()
         self.cb_fmt.addItems(FORMATS)
-        self.sp_pre = QDoubleSpinBox(minimum=0, maximum=30, value=1.0, singleStep=0.5, suffix=" 秒")
+        self.sp_pre = QDoubleSpinBox(minimum=0, maximum=30, value=1.0, singleStep=0.5, suffix=T(" 秒"))
         self.sp_post = QDoubleSpinBox(minimum=0, maximum=30, value=1.0, singleStep=0.5,
-                                      suffix=" 秒")
-        self.chk_combined = QCheckBox("静止画 → 動画 を1本にまとめた動画")
-        self.chk_combined.setToolTip("比較明合成の静止画を指定秒数表示してから、流星の動画を続けます "
-                                     "(_combined.mp4)")
+                                      suffix=T(" 秒"))
+        self.chk_combined = QCheckBox(T("静止画 → 動画 を1本にまとめた動画"))
+        self.chk_combined.setToolTip(T("比較明合成の静止画を指定秒数表示してから、流星の動画を続けます "
+                                     "(_combined.mp4)"))
         self.sp_still_sec = QDoubleSpinBox(minimum=0.1, maximum=60, value=1.0, singleStep=0.5,
-                                           decimals=1, suffix=" 秒")
+                                           decimals=1, suffix=T(" 秒"))
         self._build_box_settings()
-        self.chk_digest = QCheckBox("全流星を1本の動画につなげる")
-        self.chk_digest.setToolTip("書き出した動画(まとめた動画があればそちら)を時刻順につなげます "
-                                   "(_all_meteors.mp4)")
-        self.chk_digest_sel = QCheckBox("チェックした流星だけを1本の動画につなげる")
+        self.chk_digest = QCheckBox(T("全流星を1本の動画につなげる"))
+        self.chk_digest.setToolTip(T("書き出した動画(まとめた動画があればそちら)を時刻順につなげます "
+                                   "(_all_meteors.mp4)"))
+        self.chk_digest_sel = QCheckBox(T("チェックした流星だけを1本の動画につなげる"))
         self.chk_digest_sel.setToolTip(
-            "明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順につなげ、"
+            T("明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順につなげ、"
             "<動画名>_<名前>.mp4 に保存します。書き出し済みの流星は「作り直さない」をオンに"
-            "しておくとすぐにできます")
+            "しておくとすぐにできます"))
         self.ed_digest_name = QLineEdit("selected")
         self.ed_digest_name.setPlaceholderText("selected")
-        self.ed_digest_name.setToolTip("ファイル名に付ける名前 (例 bright → C0088_bright.mp4)")
+        self.ed_digest_name.setToolTip(T("ファイル名に付ける名前 (例 bright → C0088_bright.mp4)"))
         self.chk_digest_sel.toggled.connect(self.ed_digest_name.setEnabled)
         self.chk_combined.toggled.connect(self.sp_still_sec.setEnabled)
         f.addRow(self.chk_clip)
         f.addRow(self.chk_still)
         f.addRow(self.chk_combined)
-        f.addRow("　静止画の表示時間", self.sp_still_sec)
+        f.addRow(T("　静止画の表示時間"), self.sp_still_sec)
         f.addRow(self.chk_box)
         f.addRow(self.box_panel)
-        self.chk_mute = QCheckBox("音声を削除 (無音で書き出す)")
+        self.chk_mute = QCheckBox(T("音声を削除 (無音で書き出す)"))
         f.addRow(self.chk_digest)
         f.addRow(self.chk_digest_sel)
-        f.addRow("　ファイル名に付ける名前", self.ed_digest_name)
+        f.addRow(T("　ファイル名に付ける名前"), self.ed_digest_name)
         f.addRow(self.chk_mute)
         f.addRow(self.chk_stamp)
-        f.addRow("静止画の形式", self.cb_fmt)
-        f.addRow("前の余白", self.sp_pre)
-        f.addRow("後の余白", self.sp_post)
-        self.chk_train = QCheckBox("流星痕が見えているあいだ後の余白を延ばす")
-        self.chk_train.setToolTip("流星が消えた後も通り道に光が残っていれば、その長さを測って"
-                                  "後の余白を延ばします(痕の無い流星はそのまま)")
+        f.addRow(T("静止画の形式"), self.cb_fmt)
+        f.addRow(T("前の余白"), self.sp_pre)
+        f.addRow(T("後の余白"), self.sp_post)
+        self.chk_train = QCheckBox(T("流星痕が見えているあいだ後の余白を延ばす"))
+        self.chk_train.setToolTip(T("流星が消えた後も通り道に光が残っていれば、その長さを測って"
+                                  "後の余白を延ばします(痕の無い流星はそのまま)"))
         self.sp_train_margin = QDoubleSpinBox(minimum=0, maximum=30, value=2.0, singleStep=0.5,
-                                              suffix=" 秒")
-        self.sp_train_margin.setToolTip("測った痕の長さに加える余裕。淡い痕まで残したいときは大きく")
+                                              suffix=T(" 秒"))
+        self.sp_train_margin.setToolTip(T("測った痕の長さに加える余裕。淡い痕まで残したいときは大きく"))
         self.sp_train_max = QDoubleSpinBox(minimum=1, maximum=600, value=60, singleStep=10,
-                                           decimals=0, suffix=" 秒")
+                                           decimals=0, suffix=T(" 秒"))
         h = QHBoxLayout()
-        h.addWidget(QLabel("余裕 +"))
+        h.addWidget(QLabel(T("余裕 +")))
         h.addWidget(self.sp_train_margin)
-        h.addWidget(QLabel("上限"))
+        h.addWidget(QLabel(T("上限")))
         h.addWidget(self.sp_train_max)
         self.chk_train.toggled.connect(self.sp_train_margin.setEnabled)
         self.chk_train.toggled.connect(self.sp_train_max.setEnabled)
         f.addRow(self.chk_train)
         f.addRow("　", h)
-        note = QLabel("流星ごとの後の余白は、一覧の「後の余白」をダブルクリックして指定できます")
+        note = QLabel(T("流星ごとの後の余白は、一覧の「後の余白」をダブルクリックして指定できます"))
         note.setWordWrap(True)
         note.setStyleSheet("color:#aaa;")
         f.addRow(note)
-        self.chk_skip_existing = QCheckBox("書き出し済みのファイルは作り直さない")
-        self.chk_skip_existing.setToolTip("中断した書き出しを続きから行うときに使います。"
-                                          "設定を変えて作り直すときはオフにしてください")
+        self.chk_skip_existing = QCheckBox(T("書き出し済みのファイルは作り直さない"))
+        self.chk_skip_existing.setToolTip(T("中断した書き出しを続きから行うときに使います。"
+                                          "設定を変えて作り直すときはオフにしてください"))
         f.addRow(self.chk_skip_existing)
         h = QHBoxLayout()
-        self.btn_export = QPushButton("チェックした流星を書き出す")
+        self.btn_export = QPushButton(T("チェックした流星を書き出す"))
         self.btn_export.clicked.connect(self.start_export)
-        self.btn_export_cancel = QPushButton("中止")
+        self.btn_export_cancel = QPushButton(T("中止"))
         self.btn_export_cancel.clicked.connect(self.cancel_export)
         h.addWidget(self.btn_export, 3)
         h.addWidget(self.btn_export_cancel, 1)
@@ -885,10 +905,10 @@ class MainWindow(QMainWindow):
         v.addWidget(g)
 
         # 一括処理
-        g = QGroupBox("複数の動画を確認なしで「検出→書き出し」")
+        g = QGroupBox(T("複数の動画を確認なしで「検出→書き出し」"))
         bv = QVBoxLayout(g)
-        note = QLabel("左の検出・時計補正・書き出しの設定で、全動画を最初から最後まで処理します。"
-                      "SDカードのフォルダ(例 CLIP)を追加すると中の動画をすべて処理します。")
+        note = QLabel(T("左の検出・時計補正・書き出しの設定で、全動画を最初から最後まで処理します。"
+                      "SDカードのフォルダ(例 CLIP)を追加すると中の動画をすべて処理します。"))
         note.setWordWrap(True)
         note.setStyleSheet("color:#aaa;")
         bv.addWidget(note)
@@ -896,28 +916,28 @@ class MainWindow(QMainWindow):
         self.list_batch.setMinimumHeight(90)
         bv.addWidget(self.list_batch)
         h = QHBoxLayout()
-        for text, slot in [("動画を追加…", self._batch_add_files),
-                           ("フォルダを追加…", self._batch_add_folder),
-                           ("クリア", lambda: (self.list_batch.clear(), self._update_enabled()))]:
+        for text, slot in [(T("動画を追加…"), self._batch_add_files),
+                           (T("フォルダを追加…"), self._batch_add_folder),
+                           (T("クリア"), lambda: (self.list_batch.clear(), self._update_enabled()))]:
             b = QPushButton(text)
             b.clicked.connect(slot)
             h.addWidget(b)
         bv.addLayout(h)
-        self.chk_skip_done = QCheckBox("完了済みの動画はスキップ (中断した一括処理を続きから行う)")
-        self.chk_skip_done.setToolTip("書き出しまで終わった動画は飛ばし、途中の動画は続きから処理します。"
-                                      "設定を変えて全部作り直すときはオフにしてください")
+        self.chk_skip_done = QCheckBox(T("完了済みの動画はスキップ (中断した一括処理を続きから行う)"))
+        self.chk_skip_done.setToolTip(T("書き出しまで終わった動画は飛ばし、途中の動画は続きから処理します。"
+                                      "設定を変えて全部作り直すときはオフにしてください"))
         bv.addWidget(self.chk_skip_done)
         h = QHBoxLayout()
-        self.btn_batch = QPushButton("一括処理を開始")
+        self.btn_batch = QPushButton(T("一括処理を開始"))
         self.btn_batch.clicked.connect(self.start_batch)
-        self.btn_batch_cancel = QPushButton("中止")
+        self.btn_batch_cancel = QPushButton(T("中止"))
         self.btn_batch_cancel.clicked.connect(self.cancel_batch)
         h.addWidget(self.btn_batch)
         h.addWidget(self.btn_batch_cancel)
         bv.addLayout(h)
         self.lbl_batch = QLabel("")
         self.pb_batch_files = QProgressBar()
-        self.pb_batch_files.setFormat("動画 %v / %m")
+        self.pb_batch_files.setFormat(T("動画 %v / %m"))
         self.pb_batch = QProgressBar()
         bv.addWidget(self.lbl_batch)
         bv.addWidget(self.pb_batch_files)
@@ -934,7 +954,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidget(w)
         scroll.setWidgetResizable(True)
-        scroll.setMinimumWidth(470)
+        scroll.setMinimumWidth(500)
         return scroll
 
     def _build_right(self) -> QWidget:
@@ -944,15 +964,15 @@ class MainWindow(QMainWindow):
         tv = QVBoxLayout(top)
         tv.setContentsMargins(0, 0, 0, 0)
         h = QHBoxLayout()
-        self.lbl_count = QLabel("検出結果")
-        self.chk_show_rej = QCheckBox("除外された候補も表示")
+        self.lbl_count = QLabel(T("検出結果"))
+        self.chk_show_rej = QCheckBox(T("除外された候補も表示"))
         self.chk_show_rej.toggled.connect(self._rebuild_table)
-        b_all = QPushButton("すべてチェック")
+        b_all = QPushButton(T("すべてチェック"))
         b_all.clicked.connect(lambda: self._set_all_checked(True))
-        b_none = QPushButton("すべて外す")
+        b_none = QPushButton(T("すべて外す"))
         b_none.clicked.connect(lambda: self._set_all_checked(False))
-        b_over = QPushButton("余白を指定した流星だけ")
-        b_over.setToolTip("一覧の「後の余白」を個別に指定した流星だけにチェックを付けます")
+        b_over = QPushButton(T("余白を指定した流星だけ"))
+        b_over.setToolTip(T("一覧の「後の余白」を個別に指定した流星だけにチェックを付けます"))
         b_over.clicked.connect(self._check_overridden_only)
         h.addWidget(self.lbl_count)
         h.addStretch(1)
@@ -962,22 +982,22 @@ class MainWindow(QMainWindow):
         h.addWidget(b_over)
         tv.addLayout(h)
         h = QHBoxLayout()
-        self.btn_merge = QPushButton("選んだ流星を1つにまとめる")
-        self.btn_merge.setToolTip("1つの流星が2つ以上に分かれて検出されたとき、選んだものを1つの流星として"
-                                  "扱います(⌘ / shift で複数選択)")
+        self.btn_merge = QPushButton(T("選んだ流星を1つにまとめる"))
+        self.btn_merge.setToolTip(T("1つの流星が2つ以上に分かれて検出されたとき、選んだものを1つの流星として"
+                                  "扱います(⌘ / shift で複数選択)"))
         self.btn_merge.clicked.connect(self._merge_selected)
-        self.btn_unmerge = QPushButton("まとめを元に戻す")
+        self.btn_unmerge = QPushButton(T("まとめを元に戻す"))
         self.btn_unmerge.clicked.connect(self._unmerge_selected)
-        self.btn_delete = QPushButton("選んだ候補を削除")
-        self.btn_delete.setToolTip("地上風景などの誤検出を、検出結果と保存済みの JSON から取り除きます"
-                                   "(delete キーでも削除できます)")
+        self.btn_delete = QPushButton(T("選んだ候補を削除"))
+        self.btn_delete.setToolTip(T("地上風景などの誤検出を、検出結果と保存済みの JSON から取り除きます"
+                                   "(delete キーでも削除できます)"))
         self.btn_delete.clicked.connect(self._delete_selected)
-        b_sel = QPushButton("選んだ流星だけチェック")
-        b_sel.setToolTip("一覧で選んだ(青く反転させた)行だけをチェックします。"
-                         "⌘ / shift を押しながら行をクリックすると複数選べます")
+        b_sel = QPushButton(T("選んだ流星だけチェック"))
+        b_sel.setToolTip(T("一覧で選んだ(青く反転させた)行だけをチェックします。"
+                         "⌘ / shift を押しながら行をクリックすると複数選べます"))
         b_sel.clicked.connect(self._check_selected_only)
-        b_ids = QPushButton("番号でチェック…")
-        b_ids.setToolTip("書き出しファイルの番号を入力して、その流星だけをチェックします(例 53, 85, 92-94)")
+        b_ids = QPushButton(T("番号でチェック…"))
+        b_ids.setToolTip(T("書き出しファイルの番号を入力して、その流星だけをチェックします(例 53, 85, 92-94)"))
         b_ids.clicked.connect(self._check_ids_dialog)
         h.addStretch(1)
         h.addWidget(self.btn_merge)
@@ -990,7 +1010,7 @@ class MainWindow(QMainWindow):
         self.table.setHorizontalHeaderLabels(list(self.COLS))
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.table.setToolTip("⌘ / shift を押しながらクリックすると複数選べます")
+        self.table.setToolTip(T("⌘ / shift を押しながらクリックすると複数選べます"))
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):
             sc = QShortcut(key, self.table)
@@ -1004,22 +1024,22 @@ class MainWindow(QMainWindow):
         hh.setStretchLastSection(True)
         hh.setSectionsClickable(True)
         hh.sectionClicked.connect(self._header_clicked)
-        hh.setToolTip("「番号」「長さ」「大きさ」「明るさ」の見出しをクリックすると並べ替えます"
-                      "(もう一度で逆順、ほかの見出しで時刻順)")
+        hh.setToolTip(T("「番号」「長さ」「大きさ」「明るさ」の見出しをクリックすると並べ替えます"
+                      "(もう一度で逆順、ほかの見出しで時刻順)"))
         self.table.itemChanged.connect(self._item_changed)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.table.cellDoubleClicked.connect(self._cell_double_clicked)
         tv.addWidget(self.table)
         self.tabs_top = QTabWidget()
-        self.tabs_top.addTab(top, "検出結果")
-        self.tabs_top.addTab(self._batch_group, "一括処理")
-        self.tabs_top.addTab(self._build_join_tab(), "動画をつなげる")
+        self.tabs_top.addTab(top, T("検出結果"))
+        self.tabs_top.addTab(self._batch_group, T("一括処理"))
+        self.tabs_top.addTab(self._build_join_tab(), T("動画をつなげる"))
         split.addWidget(self.tabs_top)
 
         self.tabs = QTabWidget()
-        self.view_still = ImageView("流星を選択するとプレビューを表示します")
-        self.tabs.addTab(self.view_still, "静止画 (比較明)")
-        self.tabs.addTab(self._build_player(), "動画")
+        self.view_still = ImageView(T("流星を選択するとプレビューを表示します"))
+        self.tabs.addTab(self.view_still, T("静止画 (比較明)"))
+        self.tabs.addTab(self._build_player(), T("動画"))
         split.addWidget(self.tabs)
         split.setSizes([430, 520])
         return split
@@ -1030,7 +1050,7 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(0, 0, 0, 0)
         if not HAS_MULTIMEDIA:
             self.player = None
-            v.addWidget(QLabel("この環境では動画プレビューを利用できません"))
+            v.addWidget(QLabel(T("この環境では動画プレビューを利用できません")))
             return w
         self.video_widget = QVideoWidget()
         self.player = QMediaPlayer(self)
@@ -1041,9 +1061,9 @@ class MainWindow(QMainWindow):
         self.player.positionChanged.connect(self._player_pos)
         v.addWidget(self.video_widget, 1)
         h = QHBoxLayout()
-        self.btn_play = QPushButton("▶ 再生")
+        self.btn_play = QPushButton(T("▶ 再生"))
         self.btn_play.clicked.connect(self._toggle_play)
-        self.chk_loop = QCheckBox("流星の前後をくり返し")
+        self.chk_loop = QCheckBox(T("流星の前後をくり返し"))
         self.chk_loop.setChecked(True)
         self.lbl_pos = QLabel("")
         h.addWidget(self.btn_play)
@@ -1055,42 +1075,42 @@ class MainWindow(QMainWindow):
 
     # ---------- 流星を囲む枠
     def _build_box_settings(self) -> None:
-        self.chk_box = QCheckBox("静止画の流星を囲む (暗い流星を見つけやすく)")
-        self.chk_box.setToolTip("まとめ動画の静止画に、検出した流星を楕円(または四角)で囲みます")
+        self.chk_box = QCheckBox(T("静止画の流星を囲む (暗い流星を見つけやすく)"))
+        self.chk_box.setToolTip(T("まとめ動画の静止画に、検出した流星を楕円(または四角)で囲みます"))
         self.box_panel = QWidget()
         f = QFormLayout(self.box_panel)
         f.setContentsMargins(18, 0, 0, 0)
-        self.chk_box_still = QCheckBox("静止画ファイルにも付ける")
+        self.chk_box_still = QCheckBox(T("静止画ファイルにも付ける"))
         self.cb_box_shape = QComboBox()
         self.cb_box_shape.addItems(BOX_SHAPES)
         self._box_color = QColor(DEFAULT_BOX_COLOR)
         self.btn_box_color = QPushButton()
-        self.btn_box_color.setToolTip("枠の色を選ぶ")
+        self.btn_box_color.setToolTip(T("枠の色を選ぶ"))
         self.btn_box_color.clicked.connect(self._choose_box_color)
         self.sp_box_opacity = QSpinBox(minimum=5, maximum=100, value=80, suffix=" %")
         self.sp_box_width = QSpinBox(minimum=0, maximum=60, value=0, suffix=" px")
-        self.sp_box_width.setSpecialValueText("自動")
+        self.sp_box_width.setSpecialValueText(T("自動"))
         h = QHBoxLayout()
         h.addWidget(self.sp_box_opacity)
-        h.addWidget(QLabel("太さ"))
+        h.addWidget(QLabel(T("太さ")))
         h.addWidget(self.sp_box_width)
         f.addRow(self.chk_box_still)
-        f.addRow("形", self.cb_box_shape)
-        f.addRow("色", self.btn_box_color)
-        f.addRow("不透明度", h)
+        f.addRow(T("形"), self.cb_box_shape)
+        f.addRow(T("色"), self.btn_box_color)
+        f.addRow(T("不透明度"), h)
         h = QHBoxLayout()
         self.cb_box_fav = QComboBox()
-        self.cb_box_fav.setToolTip("保存しておいた枠の設定を呼び出す")
+        self.cb_box_fav.setToolTip(T("保存しておいた枠の設定を呼び出す"))
         self.cb_box_fav.activated.connect(self._apply_box_favorite)
-        b_add = QPushButton("登録")
-        b_add.setToolTip("今の色・不透明度・太さをお気に入りに登録")
+        b_add = QPushButton(T("登録"))
+        b_add.setToolTip(T("今の色・不透明度・太さをお気に入りに登録"))
         b_add.clicked.connect(self._add_box_favorite)
-        b_del = QPushButton("削除")
+        b_del = QPushButton(T("削除"))
         b_del.clicked.connect(self._delete_box_favorite)
         h.addWidget(self.cb_box_fav, 1)
         h.addWidget(b_add)
         h.addWidget(b_del)
-        f.addRow("お気に入り", h)
+        f.addRow(T("お気に入り"), h)
         self._box_favorites: list[dict] = []
         self.chk_box.toggled.connect(self.box_panel.setEnabled)
         for sig in (self.chk_box.toggled, self.sp_box_opacity.valueChanged,
@@ -1105,7 +1125,7 @@ class MainWindow(QMainWindow):
         self.btn_box_color.setStyleSheet(f"background:{c.name()}; color:{text}; padding:3px 10px;")
 
     def _choose_box_color(self) -> None:
-        c = QColorDialog.getColor(self._box_color, self, "枠の色")
+        c = QColorDialog.getColor(self._box_color, self, T("枠の色"))
         if c.isValid():
             self._box_color = c
             self._update_color_button()
@@ -1134,7 +1154,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_box_favorites(self, select: int | None = None) -> None:
         self.cb_box_fav.clear()
-        self.cb_box_fav.addItem("選んでください…")
+        self.cb_box_fav.addItem(T("選んでください…"))
         for fav in self._box_favorites:
             pix = QPixmap(14, 14)
             pix.fill(QColor(fav["color"]))
@@ -1151,7 +1171,7 @@ class MainWindow(QMainWindow):
     def _add_box_favorite(self) -> None:
         d = self._box_settings()
         default = f"{d['color']} {round(d['opacity'] * 100)}%"
-        name, ok = QInputDialog.getText(self, "お気に入りに登録", "名前:", text=default)
+        name, ok = QInputDialog.getText(self, T("お気に入りに登録"), T("名前:"), text=default)
         if not ok or not name.strip():
             return
         self._box_favorites = [f for f in self._box_favorites if f["name"] != name.strip()]
@@ -1214,7 +1234,9 @@ class MainWindow(QMainWindow):
         self.sp_workers.setValue(int(s.value("workers", 0)))
         i = self.cb_hwaccel.findData(str(s.value("hwaccel", "auto")))
         self.cb_hwaccel.setCurrentIndex(max(0, i))
-        self.cb_scale.setCurrentText(str(s.value("scale", next(iter(SCALES)))))
+        sv = s.value("scale_value")  # 値で覚える(表示の言語が変わっても戻せるように)
+        names = [k for k, v in SCALES.items() if sv is not None and abs(v - float(sv)) < 1e-9]
+        self.cb_scale.setCurrentText(names[0] if names else str(s.value("scale", next(iter(SCALES)))))
         self.chk_clip.setChecked(s.value("clip", "true") == "true")
         self.chk_still.setChecked(s.value("still", "true") == "true")
         self.chk_stamp.setChecked(s.value("stamp", "true") == "true")
@@ -1258,6 +1280,7 @@ class MainWindow(QMainWindow):
         s.setValue("workers", self.sp_workers.value())
         s.setValue("hwaccel", self.cb_hwaccel.currentData())
         s.setValue("scale", self.cb_scale.currentText())
+        s.setValue("scale_value", SCALES.get(self.cb_scale.currentText(), 0.5))
         s.setValue("clip", "true" if self.chk_clip.isChecked() else "false")
         s.setValue("still", "true" if self.chk_still.isChecked() else "false")
         s.setValue("stamp", "true" if self.chk_stamp.isChecked() else "false")
@@ -1307,9 +1330,9 @@ class MainWindow(QMainWindow):
     # ---------- 動画
     def open_video_dialog(self) -> None:
         start = str(self.settings.value("last_dir", str(Path.home())))
-        path, _ = QFileDialog.getOpenFileName(self, "動画を開く", start,
-                                              "動画 (*.mp4 *.MP4 *.mov *.MOV *.mts *.MTS *.avi);;"
-                                              "すべて (*)")
+        path, _ = QFileDialog.getOpenFileName(self, T("動画を開く"), start,
+                                              T("動画 (*.mp4 *.MP4 *.mov *.MOV *.mts *.MTS *.avi);;"
+                                              "すべて (*)"))
         if path:
             self.open_video(Path(path))
 
@@ -1318,21 +1341,20 @@ class MainWindow(QMainWindow):
             info = probe(path)
             meta = load_meta(path)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, APP_NAME, f"動画を開けません:\n{e}")
+            QMessageBox.warning(self, APP_NAME, T("動画を開けません:\n{0}").format(e))
             return False
         self._stop_thumbs()
         self.info, self.meta = info, meta
         self.settings.setValue("last_dir", str(path.parent))
         dur = info.frame_count / info.fps
         lines = [f"<b>{path.name}</b>",
-                 f"{info.width}×{info.height}  {info.fps:.3f} fps  長さ {fmt_pos(dur)}"]
+                 T("{0}×{1}  {2:.3f} fps  長さ {3}").format(info.width, info.height, info.fps, fmt_pos(dur))]
         if meta:
-            lines.append(f"録画開始 {meta.start:%Y-%m-%d %H:%M:%S} {meta.tz_label}"
-                         f"  ({meta.xml.name})")
+            lines.append(T("録画開始 {0:%Y-%m-%d %H:%M:%S} {1}  ({2})").format(meta.start, meta.tz_label, meta.xml.name))
             if meta.model:
                 lines.append(f"{meta.model}  {meta.lens or ''}")
         else:
-            lines.append("<span style='color:#e8a33d'>撮影時刻XMLなし (時刻表示・補正は不可)</span>")
+            lines.append(T("<span style='color:#e8a33d'>撮影時刻XMLなし (時刻表示・補正は不可)</span>"))
         self.lbl_video.setText("<br>".join(lines))
         self._update_out_hint()
         if self.player is not None:
@@ -1344,7 +1366,7 @@ class MainWindow(QMainWindow):
             self._rebuild_table()
         self._clock_changed()
         self._update_enabled()
-        self.statusBar().showMessage(f"{path.name} を開きました")
+        self.statusBar().showMessage(T("{0} を開きました").format(path.name))
         return True
 
     # ---------- 検出
@@ -1355,7 +1377,7 @@ class MainWindow(QMainWindow):
             t0 = parse_pos(self.ed_start.text()) or 0.0
             t1 = parse_pos(self.ed_end.text())
         except ValueError:
-            QMessageBox.warning(self, APP_NAME, "開始・終了位置は 3:04 や 184.2 の形式で入力してください")
+            QMessageBox.warning(self, APP_NAME, T("開始・終了位置は 3:04 や 184.2 の形式で入力してください"))
             return
         p = self._detect_params()
         fps = self.info.fps
@@ -1367,7 +1389,7 @@ class MainWindow(QMainWindow):
         resume = True
         if cp is not None and (fr := ckpt.progress_fraction(
                 cp, self.info.path, p, start, resolve_end(self.info.path, end))):
-            answer = self._ask_resume(f"約 {fr * 100:.0f}%")
+            answer = self._ask_resume(T("約 {0:.0f}%").format(fr * 100))
             if answer is None:
                 return
             resume = answer == "resume"
@@ -1383,7 +1405,7 @@ class MainWindow(QMainWindow):
         self._stop_thumbs()
         self._t_start = time.monotonic()
         self.pb_detect.setValue(0)
-        self.lbl_detect.setText("検出中…")
+        self.lbl_detect.setText(T("検出中…"))
         self._save_settings()
         self._run(w, w.finished, w.failed, w.cancelled)
         self._update_enabled()
@@ -1391,11 +1413,10 @@ class MainWindow(QMainWindow):
     def _ask_resume(self, pos: str) -> str | None:
         """'resume' / 'new' / None(キャンセル)。"""
         box = QMessageBox(QMessageBox.Icon.Question, APP_NAME,
-                          f"前回、この動画を同じ設定で {pos} まで検出して中断しています。\n"
-                          "続きから再開しますか?", parent=self)
-        b_resume = box.addButton("続きから再開", QMessageBox.ButtonRole.AcceptRole)
-        b_new = box.addButton("最初から検出", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
+                          T("前回、この動画を同じ設定で {0} まで検出して中断しています。\n続きから再開しますか?").format(pos), parent=self)
+        b_resume = box.addButton(T("続きから再開"), QMessageBox.ButtonRole.AcceptRole)
+        b_new = box.addButton(T("最初から検出"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(T("キャンセル"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(b_resume)
         box.exec()
         if box.clickedButton() is b_resume:
@@ -1407,7 +1428,7 @@ class MainWindow(QMainWindow):
     def cancel_detect(self) -> None:
         if self._detect_worker is not None:
             self._detect_worker.cancel()
-            self.lbl_detect.setText("中止しています…")
+            self.lbl_detect.setText(T("中止しています…"))
 
     @Slot(int, int)
     def _detect_progress(self, done: int, total: int) -> None:
@@ -1417,10 +1438,7 @@ class MainWindow(QMainWindow):
         if done > 0 and self.info:
             rate = done / el
             remain = (total - done) / rate if rate > 0 else 0
-            self.lbl_detect.setText(f"{fmt_pos(done / self.info.fps)} / "
-                                    f"{fmt_pos(total / self.info.fps)}  "
-                                    f"({rate:.0f} fps, 残り約 {fmt_pos(remain)[:-3]})"
-                                    f"   流星 {self._live_count} 件")
+            self.lbl_detect.setText(T("{0} / {1}  ({2:.0f} fps, 残り約 {3})   流星 {4} 件").format(fmt_pos(done / self.info.fps), fmt_pos(total / self.info.fps), rate, fmt_pos(remain)[:-3], self._live_count))
 
     @Slot(int)
     def _detect_count(self, n: int) -> None:
@@ -1432,8 +1450,7 @@ class MainWindow(QMainWindow):
         el = time.monotonic() - self._t_start
         self.items = ([Item(e, True) for e in meteors] + [Item(e, False) for e in rejected])
         self.items.sort(key=lambda it: it.ev.start_frame)
-        self.lbl_detect.setText(f"完了: 流星 {len(meteors)} 件 / 除外 {len(rejected)} 件 "
-                                f"({el:.0f} 秒)")
+        self.lbl_detect.setText(T("完了: 流星 {0} 件 / 除外 {1} 件 ({2:.0f} 秒)").format(len(meteors), len(rejected), el))
         self._rebuild_table()
         self._start_thumbs()
         self._update_enabled()
@@ -1445,8 +1462,8 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def _detect_failed(self, msg: str) -> None:
         self._detect_worker = None
-        self.lbl_detect.setText("エラー")
-        QMessageBox.warning(self, APP_NAME, f"検出に失敗しました:\n{msg}")
+        self.lbl_detect.setText(T("エラー"))
+        QMessageBox.warning(self, APP_NAME, T("検出に失敗しました:\n{0}").format(msg))
         self._update_enabled()
 
     @Slot(object, object, float)
@@ -1455,8 +1472,7 @@ class MainWindow(QMainWindow):
         self._detect_worker = None
         self.items = sorted([Item(e, True) for e in meteors] + [Item(e, False) for e in rejected],
                             key=lambda it: it.ev.start_frame)
-        self.lbl_detect.setText(f"中止: 約 {fraction * 100:.0f}% 検出済み (流星 {len(meteors)} 件)。"
-                                "「検出開始」で続きから再開できます")
+        self.lbl_detect.setText(T("中止: 約 {0:.0f}% 検出済み (流星 {1} 件)。「検出開始」で続きから再開できます").format(fraction * 100, len(meteors)))
         self.lbl_detect.setWordWrap(True)
         self._rebuild_table()
         self._start_thumbs()
@@ -1516,8 +1532,8 @@ class MainWindow(QMainWindow):
             self.table.setItem(row, 0, chk)
             cells = [f"{ev.export_id:03d}" if ev.export_id is not None else "—", "",
                      fmt_pos(ev.start_sec), "",
-                     f"{ev.duration_sec:.2f} 秒 ({ev.n_frames}f)", f"{ev.extent:.0f} px",
-                     f"{ev.peak_brightness:.0f}", REJECT_LABELS.get(ev.reject, f"除外: {ev.reject}"), self._post_text(ev)]
+                     T("{0:.2f} 秒 ({1}f)").format(ev.duration_sec, ev.n_frames), f"{ev.extent:.0f} px",
+                     f"{ev.peak_brightness:.0f}", REJECT_LABELS.get(ev.reject, T("除外: {0}").format(ev.reject)), self._post_text(ev)]
             for col, text in enumerate(cells, start=1):
                 c = QTableWidgetItem(text)
                 if col == 2 and it.thumb is not None:
@@ -1542,8 +1558,7 @@ class MainWindow(QMainWindow):
     def _update_count(self) -> None:
         n_m = sum(1 for it in self.items if it.ev.reject is None)
         n_c = sum(1 for it in self.items if it.checked)
-        self.lbl_count.setText(f"検出結果: 流星 {n_m} 件 / 除外 {len(self.items) - n_m} 件"
-                               f"  —  書き出し対象 {n_c} 件")
+        self.lbl_count.setText(T("検出結果: 流星 {0} 件 / 除外 {1} 件  —  書き出し対象 {2} 件").format(n_m, len(self.items) - n_m, n_c))
 
     @Slot(QTableWidgetItem)
     def _item_changed(self, cell: QTableWidgetItem) -> None:
@@ -1556,13 +1571,13 @@ class MainWindow(QMainWindow):
 
     def _post_text(self, ev: MeteorEvent) -> str:
         if ev.post_override is not None:
-            return f"指定 {ev.post_override:.1f} 秒"
+            return T("指定 {0:.1f} 秒").format(ev.post_override)
         if ev.train_sec is not None:
             if ev.train_sec > 0.5:
                 total = min(self.sp_train_max.value(), ev.train_sec + self.sp_train_margin.value())
-                return f"痕 {ev.train_sec:.1f} 秒 → {max(self.sp_post.value(), total):.1f} 秒"
-            return "自動 (痕なし)"
-        return "自動"
+                return T("痕 {0:.1f} 秒 → {1:.1f} 秒").format(ev.train_sec, max(self.sp_post.value(), total))
+            return T("自動 (痕なし)")
+        return T("自動")
 
     def _cell_double_clicked(self, row: int, col: int) -> None:
         if col != self.POST_COL or row >= len(self.row_uids):
@@ -1570,7 +1585,7 @@ class MainWindow(QMainWindow):
         ev = self.items[self.row_uids[row]].ev
         cur = "" if ev.post_override is None else f"{ev.post_override:g}"
         text, ok = QInputDialog.getText(
-            self, "後の余白", "この流星の後の余白(秒)。空欄にすると自動(書き出し欄の設定)に戻ります:",
+            self, T("後の余白"), T("この流星の後の余白(秒)。空欄にすると自動(書き出し欄の設定)に戻ります:"),
             text=cur)
         if not ok:
             return
@@ -1578,7 +1593,7 @@ class MainWindow(QMainWindow):
         try:
             ev.post_override = None if not text else max(0.0, float(text))
         except ValueError:
-            QMessageBox.warning(self, APP_NAME, "秒数を数字で入力してください (例 5 や 3.5)")
+            QMessageBox.warning(self, APP_NAME, T("秒数を数字で入力してください (例 5 や 3.5)"))
             return
         cell = self.table.item(row, self.POST_COL)
         if cell is not None:
@@ -1592,7 +1607,7 @@ class MainWindow(QMainWindow):
         self._rebuild_table()
         self._update_enabled()
         if n == 0:
-            QMessageBox.information(self, APP_NAME, "後の余白を個別に指定した流星はありません")
+            QMessageBox.information(self, APP_NAME, T("後の余白を個別に指定した流星はありません"))
 
     def _set_all_checked(self, on: bool) -> None:
         for uid in self.row_uids:
@@ -1608,7 +1623,7 @@ class MainWindow(QMainWindow):
     def _check_selected_only(self) -> None:
         sel = set(self._selected_uids())
         if not sel:
-            QMessageBox.information(self, APP_NAME, "一覧で流星を選んでください")
+            QMessageBox.information(self, APP_NAME, T("一覧で流星を選んでください"))
             return
         for uid, it in enumerate(self.items):
             it.checked = uid in sel
@@ -1632,20 +1647,20 @@ class MainWindow(QMainWindow):
 
     def _check_ids_dialog(self) -> None:
         text, ok = QInputDialog.getText(
-            self, "番号でチェック",
-            "チェックする流星の番号(書き出しファイルの番号)。カンマか空白で区切り、範囲は 92-94 のように書けます:",
+            self, T("番号でチェック"),
+            T("チェックする流星の番号(書き出しファイルの番号)。カンマか空白で区切り、範囲は 92-94 のように書けます:"),
             text=str(self.settings.value("check_ids", "")))
         if not ok or not text.strip():
             return
         try:
             ids = parse_ids(text)
         except ValueError as e:
-            QMessageBox.warning(self, APP_NAME, f"番号として読めない部分があります: {e}")
+            QMessageBox.warning(self, APP_NAME, T("番号として読めない部分があります: {0}").format(e))
             return
         self.settings.setValue("check_ids", text.strip())
         missing = self.check_ids(ids)
         if missing:
-            QMessageBox.information(self, APP_NAME, "一覧に無い番号: "
+            QMessageBox.information(self, APP_NAME, T("一覧に無い番号: ")
                                     + ", ".join(f"{n:03d}" for n in sorted(missing)))
 
     def check_ids(self, ids: set[int]) -> set[int]:
@@ -1662,17 +1677,17 @@ class MainWindow(QMainWindow):
     def _merge_selected(self) -> None:
         uids = self._selected_uids()
         if len(uids) < 2:
-            QMessageBox.information(self, APP_NAME, "まとめる流星を2つ以上選んでください(⌘ / shift を押しながら"
-                                    "クリック)")
+            QMessageBox.information(self, APP_NAME, T("まとめる流星を2つ以上選んでください(⌘ / shift を押しながら"
+                                    "クリック)"))
             return
         parts = sorted((self.items[u] for u in uids), key=lambda it: it.ev.start_frame)
         gap = (parts[-1].ev.start_frame - parts[0].ev.end_frame) / parts[0].ev.fps
-        lines = "\n".join(f"  {fmt_pos(it.ev.start_sec)}  ({it.ev.duration_sec:.2f} 秒)"
-                           + (f"  番号 {it.ev.export_id:03d}" if it.ev.export_id else "")
+        lines = "\n".join(T("  {0}  ({1:.2f} 秒)").format(fmt_pos(it.ev.start_sec), it.ev.duration_sec)
+                           + (T("  番号 {0:03d}").format(it.ev.export_id) if it.ev.export_id else "")
                            for it in parts)
-        msg = f"次の {len(parts)} つを1つの流星にまとめます:\n{lines}"
+        msg = T("次の {0} つを1つの流星にまとめます:\n{1}").format(len(parts), lines)
         if gap > 3:
-            msg += f"\n\n※ 時間が {gap:.1f} 秒離れています。同じ流星か確認してください。"
+            msg += T("\n\n※ 時間が {0:.1f} 秒離れています。同じ流星か確認してください。").format(gap)
         if QMessageBox.question(self, APP_NAME, msg) != QMessageBox.StandardButton.Yes:
             return
         merged = merge_events([it.ev for it in parts])
@@ -1701,8 +1716,7 @@ class MainWindow(QMainWindow):
         self.sp_minline.setValue(max(5, round(self.BASE_MIN_LINE * r)))
         self.sp_minext.setValue(max(10, round(self.BASE_MIN_EXTENT * r)))
         self.statusBar().showMessage(
-            f"{self.sp_focal.value()} mm に合わせました: 線分 {self.sp_minline.value()} px、"
-            f"流星全体 {self.sp_minext.value()} px", 8000)
+            T("{0} mm に合わせました: 線分 {1} px、流星全体 {2} px").format(self.sp_focal.value(), self.sp_minline.value(), self.sp_minext.value()), 8000)
 
     # ---------- マスク(検出から除外する範囲)
     mask_path: Path | None = None
@@ -1711,9 +1725,9 @@ class MainWindow(QMainWindow):
         self.mask_path = path
         self.settings.setValue("mask_path", str(path) if path else "")
         if path is None:
-            self.lbl_mask.setText("なし")
+            self.lbl_mask.setText(T("なし"))
         elif not path.is_file():
-            self.lbl_mask.setText(f"<span style='color:#e8a33d'>見つかりません: {path.name}</span>")
+            self.lbl_mask.setText(T("<span style='color:#e8a33d'>見つかりません: {0}</span>").format(path.name))
         else:
             self.lbl_mask.setText(path.name)
             self.lbl_mask.setToolTip(str(path))
@@ -1722,19 +1736,19 @@ class MainWindow(QMainWindow):
 
     def _choose_mask_file(self) -> None:
         start = str(self.mask_path.parent if self.mask_path else self._outbase())
-        p, _ = QFileDialog.getOpenFileName(self, "マスク画像を選ぶ", start, "画像 (*.png *.jpg *.tif)")
+        p, _ = QFileDialog.getOpenFileName(self, T("マスク画像を選ぶ"), start, T("画像 (*.png *.jpg *.tif)"))
         if p:
             self._set_mask(Path(p))
 
     def _default_mask_path(self) -> Path:
         if self.mask_path is not None:
             return self.mask_path
-        return self._outbase() / "マスク" / f"{self.info.path.stem}_mask.png"
+        return self._outbase() / T("マスク") / f"{self.info.path.stem}_mask.png"
 
     def edit_mask(self) -> None:
         """動画の画面の上に除外範囲を塗る画面を開き、保存したらそのマスクを使う。"""
         if self.info is None:
-            QMessageBox.information(self, APP_NAME, "先に動画を開いてください(画面の上に塗ります)")
+            QMessageBox.information(self, APP_NAME, T("先に動画を開いてください(画面の上に塗ります)"))
             return
         from . import mask as M
         from .mask_editor import MaskDialog
@@ -1746,13 +1760,13 @@ class MainWindow(QMainWindow):
             if self.mask_path is not None and self.mask_path.is_file():
                 keep = M.load(self.mask_path, bg.shape[1], bg.shape[0])
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, APP_NAME, f"マスクの画面を開けません:\n{e}")
+            QMessageBox.warning(self, APP_NAME, T("マスクの画面を開けません:\n{0}").format(e))
             return
         finally:
             QApplication.restoreOverrideCursor()
         path = self._default_mask_path()
         if is_camera_card_path(path.parent):
-            path = self._outbase() / "マスク" / path.name
+            path = self._outbase() / T("マスク") / path.name
         dlg = MaskDialog(self, bg, keep, path)
         guard_wheel(dlg)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -1766,12 +1780,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, str(e))
             return
         self._set_mask(path)
-        msg = f"マスクを保存しました: {path}\n次の検出から、塗った範囲は調べません。"
+        msg = T("マスクを保存しました: {0}\n次の検出から、塗った範囲は調べません。").format(path)
         if self.items:
             n = self._select_masked(quiet=True)
             if n:
-                msg += (f"\n\nいまの検出結果のうち、マスク内にある候補 {n} 件を一覧で選びました。"
-                        "誤検出なら「選んだ候補を削除」で消せます。")
+                msg += (T("\n\nいまの検出結果のうち、マスク内にある候補 {0} 件を一覧で選びました。誤検出なら「選んだ候補を削除」で消せます。").format(n))
         QMessageBox.information(self, APP_NAME, msg)
 
     def _select_masked(self, quiet: bool = False) -> int:
@@ -1796,7 +1809,7 @@ class MainWindow(QMainWindow):
                           QItemSelectionModel.SelectionFlag.Select
                           | QItemSelectionModel.SelectionFlag.Rows)
         if not quiet:
-            self.statusBar().showMessage(f"マスク内の候補: {len(uids)} 件を選びました", 8000)
+            self.statusBar().showMessage(T("マスク内の候補: {0} 件を選びました").format(len(uids)), 8000)
         return len(uids)
 
     def _results_json(self) -> Path | None:
@@ -1813,21 +1826,20 @@ class MainWindow(QMainWindow):
             return
         targets = [self.items[u] for u in self._selected_uids()]
         if not targets:
-            QMessageBox.information(self, APP_NAME, "削除する候補を一覧で選んでください"
-                                    "(⌘ / shift を押しながらクリックで複数選べます)")
+            QMessageBox.information(self, APP_NAME, T("削除する候補を一覧で選んでください"
+                                    "(⌘ / shift を押しながらクリックで複数選べます)"))
             return
         targets.sort(key=lambda it: it.ev.start_frame)
         lines = "\n".join(f"  {fmt_pos(it.ev.start_sec)}  "
-                          + (f"番号 {it.ev.export_id:03d}  " if it.ev.export_id else "")
+                          + (T("番号 {0:03d}  ").format(it.ev.export_id) if it.ev.export_id else "")
                           + REJECT_LABELS.get(it.ev.reject, str(it.ev.reject))
                           for it in targets[:15])
         if len(targets) > 15:
-            lines += f"\n  …ほか {len(targets) - 15} 件"
+            lines += T("\n  …ほか {0} 件").format(len(targets) - 15)
         js = self._results_json()
-        msg = f"次の {len(targets)} 件を検出結果から削除します:\n{lines}"
+        msg = T("次の {0} 件を検出結果から削除します:\n{1}").format(len(targets), lines)
         if js is not None:
-            msg += (f"\n\n保存済みの {js.name} からも削除します"
-                    "(直す前の JSON は同じフォルダの「上書き前」フォルダに残します)。")
+            msg += (T("\n\n保存済みの {0} からも削除します(直す前の JSON は同じフォルダの「上書き前」フォルダに残します)。").format(js.name))
         if QMessageBox.question(self, APP_NAME, msg) != QMessageBox.StandardButton.Yes:
             return
         self._stop_thumbs()
@@ -1838,18 +1850,18 @@ class MainWindow(QMainWindow):
         if js is not None:
             put_aside([js])
             self.save_results(js)
-            self.statusBar().showMessage(f"{len(targets)} 件を削除し、{js.name} を更新しました", 8000)
+            self.statusBar().showMessage(T("{0} 件を削除し、{1} を更新しました").format(len(targets), js.name), 8000)
         else:
-            self.statusBar().showMessage(f"{len(targets)} 件を削除しました", 8000)
+            self.statusBar().showMessage(T("{0} 件を削除しました").format(len(targets)), 8000)
         ids = sorted({it.ev.export_id for it in targets if it.ev.export_id is not None})
         if ids:
-            self._trash_old_files(ids, "削除した候補の")
+            self._trash_old_files(ids, T("削除した候補の"))
 
     def _unmerge_selected(self) -> None:
         targets = [self.items[u] for u in self._selected_uids() if self.items[u].merged_from]
         if not targets:
-            QMessageBox.information(self, APP_NAME, "まとめた流星を選んでください(元に戻せるのは、"
-                                    "アプリを閉じるまでにまとめたものだけです)")
+            QMessageBox.information(self, APP_NAME, T("まとめた流星を選んでください(元に戻せるのは、"
+                                    "アプリを閉じるまでにまとめたものだけです)"))
             return
         self._stop_thumbs()
         for t in targets:
@@ -1868,7 +1880,7 @@ class MainWindow(QMainWindow):
                 return
 
     def _trash_old_files(self, ids: list[int],
-                         reason: str = "まとめたため使われなくなった") -> None:
+                         reason: str = T("まとめたため使われなくなった")) -> None:
         """使われなくなった番号の書き出し済みファイルを(確認して)ゴミ箱へ移す。"""
         if self.info is None:
             return
@@ -1879,13 +1891,12 @@ class MainWindow(QMainWindow):
             return
         names = "\n".join(f"  {f.name}" for f in files[:12]) + ("\n  …" if len(files) > 12 else "")
         ans = QMessageBox.question(
-            self, APP_NAME, f"{reason}、前に書き出したファイルがあります:\n"
-            f"{names}\n\nゴミ箱に移動しますか?(残すと、全流星をつなげた動画に入ってしまいます)")
+            self, APP_NAME, T("{0}、前に書き出したファイルがあります:\n{1}\n\nゴミ箱に移動しますか?(残すと、全流星をつなげた動画に入ってしまいます)").format(reason, names))
         if ans != QMessageBox.StandardButton.Yes:
             return
         failed = [f.name for f in files if not QFile.moveToTrash(str(f))]
         if failed:
-            QMessageBox.warning(self, APP_NAME, "ゴミ箱に移せなかったファイル:\n" + "\n".join(failed))
+            QMessageBox.warning(self, APP_NAME, T("ゴミ箱に移せなかったファイル:\n") + "\n".join(failed))
 
     def _current_uid(self) -> int | None:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
@@ -1897,7 +1908,7 @@ class MainWindow(QMainWindow):
         if uid is None or self.info is None:
             return
         it = self.items[uid]
-        self.view_still.set_image(self._preview_pixmap(it), "プレビューを作成中…")
+        self.view_still.set_image(self._preview_pixmap(it), T("プレビューを作成中…"))
         ev = it.ev
         a = max(0.0, ev.start_sec - self.sp_pre.value())
         b = ev.end_sec + self.sp_post.value()
@@ -1907,7 +1918,7 @@ class MainWindow(QMainWindow):
             self.player.setPosition(self._loop_range[0])
             if self.tabs.currentIndex() == 1:
                 self.player.play()
-                self.btn_play.setText("❚❚ 一時停止")
+                self.btn_play.setText(T("❚❚ 一時停止"))
 
     # ---------- 動画プレビュー
     def _toggle_play(self) -> None:
@@ -1915,10 +1926,10 @@ class MainWindow(QMainWindow):
             return
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
-            self.btn_play.setText("▶ 再生")
+            self.btn_play.setText(T("▶ 再生"))
         else:
             self.player.play()
-            self.btn_play.setText("❚❚ 一時停止")
+            self.btn_play.setText(T("❚❚ 一時停止"))
 
     @Slot(int)
     def _player_pos(self, ms: int) -> None:
@@ -1937,9 +1948,8 @@ class MainWindow(QMainWindow):
         on = self.chk_clock.isChecked()
         if self.meta is not None:
             self.meta.clock_offset = self.sp_offset.value() if on else 0.0
-            self.lbl_clock.setText(f"補正後の録画開始: {self.meta.format_time(0)}"
-                                   + (f"<br>(カメラ {self.meta.start:%H:%M:%S}, "
-                                      f"ずれ {self.meta.clock_offset:+.2f} 秒)" if on else ""))
+            self.lbl_clock.setText(T("補正後の録画開始: {0}").format(self.meta.format_time(0))
+                                   + (T("<br>(カメラ {0:%H:%M:%S}, ずれ {1:+.2f} 秒)").format(self.meta.start, self.meta.clock_offset) if on else ""))
         else:
             self.lbl_clock.setText("")
         self._show_ref_camera_time()
@@ -1955,7 +1965,7 @@ class MainWindow(QMainWindow):
             self.lbl_ref_cam.setText("")
             return
         cam = self.meta.camera_time_at(pos)
-        self.lbl_ref_cam.setText(f"{cam:%H:%M:%S}.{cam.microsecond // 10000:02d} (補正前)")
+        self.lbl_ref_cam.setText(T("{0:%H:%M:%S}.{1:02d} (補正前)").format(cam, cam.microsecond // 10000))
 
     def _calc_offset(self) -> None:
         if self.meta is None:
@@ -1963,12 +1973,12 @@ class MainWindow(QMainWindow):
         try:
             pos = parse_pos(self.ed_ref_pos.text())
             if pos is None:
-                raise ValueError("動画位置を入力してください")
+                raise ValueError(T("動画位置を入力してください"))
             saved = self.meta.clock_offset
             off = self.meta.set_offset_from_true_time(pos, self.ed_true.text())
             self.meta.clock_offset = saved
         except ValueError as e:
-            QMessageBox.warning(self, APP_NAME, f"計算できません: {e}")
+            QMessageBox.warning(self, APP_NAME, T("計算できません: {0}").format(e))
             return
         self.chk_clock.setChecked(True)
         self.sp_offset.setValue(off)
@@ -1976,7 +1986,7 @@ class MainWindow(QMainWindow):
 
     # ---------- 書き出し
     def _choose_outdir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "出力フォルダ",
+        d = QFileDialog.getExistingDirectory(self, T("出力フォルダ"),
                                              self.ed_out.text() or str(Path.home()))
         if d:
             self.ed_out.setText(d)
@@ -1991,12 +2001,12 @@ class MainWindow(QMainWindow):
     def _update_out_hint(self, *_) -> None:
         base = self._outbase()
         if is_camera_card_path(base):
-            self.lbl_out_hint.setText("<span style='color:#e8a33d'>SDカードのカメラ用フォルダは"
-                                      "出力先にできません</span>")
+            self.lbl_out_hint.setText(T("<span style='color:#e8a33d'>SDカードのカメラ用フォルダは"
+                                      "出力先にできません</span>"))
         elif self.info is not None:
-            self.lbl_out_hint.setText(f"この動画の出力先: {self._video_outdir()}")
+            self.lbl_out_hint.setText(T("この動画の出力先: {0}").format(self._video_outdir()))
         else:
-            self.lbl_out_hint.setText("動画ごとに「撮影日_ファイル名」のフォルダを作ります")
+            self.lbl_out_hint.setText(T("動画ごとに「撮影日_ファイル名」のフォルダを作ります"))
 
     def _open_outdir(self) -> None:
         d = self._video_outdir() if self.info else self._outbase()
@@ -2008,13 +2018,13 @@ class MainWindow(QMainWindow):
     def _check_outbase(self) -> Path | None:
         base = self._outbase()
         if is_camera_card_path(base):
-            QMessageBox.warning(self, APP_NAME, "SDカードのカメラ用フォルダ(PRIVATE / DCIM 等)には"
-                                "書き出せません。\n出力フォルダを変更してください。")
+            QMessageBox.warning(self, APP_NAME, T("SDカードのカメラ用フォルダ(PRIVATE / DCIM 等)には"
+                                "書き出せません。\n出力フォルダを変更してください。"))
             return None
         try:
             base.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, f"出力フォルダを作れません:\n{e}")
+            QMessageBox.warning(self, APP_NAME, T("出力フォルダを作れません:\n{0}").format(e))
             return None
         return base
 
@@ -2091,17 +2101,16 @@ class MainWindow(QMainWindow):
         if existing:
             names = "\n".join(f"  {f.name}" for f in existing[:10])
             if len(existing) > 10:
-                names += f"\n  …ほか {len(existing) - 10} 個"
+                names += T("\n  …ほか {0} 個").format(len(existing) - 10)
             box = QMessageBox(self)
             box.setWindowTitle(APP_NAME)
             box.setIcon(QMessageBox.Icon.Warning)
-            box.setText(f"出力フォルダに、同じ名前のファイルが {len(existing)} 個あります。")
+            box.setText(T("出力フォルダに、同じ名前のファイルが {0} 個あります。").format(len(existing)))
             box.setInformativeText(
-                f"{names}\n\n上書きする場合、前のファイルはゴミ箱へ移します"
-                "(ゴミ箱が使えないドライブでは、出力フォルダの「上書き前」フォルダへ移します)。")
-            b_over = box.addButton("上書きする", QMessageBox.ButtonRole.DestructiveRole)
-            b_keep = box.addButton("今あるファイルは残す", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("やめる", QMessageBox.ButtonRole.RejectRole)
+                T("{0}\n\n上書きする場合、前のファイルはゴミ箱へ移します(ゴミ箱が使えないドライブでは、出力フォルダの「上書き前」フォルダへ移します)。").format(names))
+            b_over = box.addButton(T("上書きする"), QMessageBox.ButtonRole.DestructiveRole)
+            b_keep = box.addButton(T("今あるファイルは残す"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(T("やめる"), QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(b_keep)
             box.exec()
             if box.clickedButton() is b_over:
@@ -2126,10 +2135,10 @@ class MainWindow(QMainWindow):
         events = self._selected_events()
         if not events:
             if confirm:
-                QMessageBox.information(self, APP_NAME, "書き出す流星にチェックを入れてください")
+                QMessageBox.information(self, APP_NAME, T("書き出す流星にチェックを入れてください"))
             return
         if not self._has_output():
-            QMessageBox.information(self, APP_NAME, "書き出す内容(動画・静止画・まとめた動画)を選んでください")
+            QMessageBox.information(self, APP_NAME, T("書き出す内容(動画・静止画・まとめた動画)を選んでください"))
             return
         if self._check_outbase() is None:
             return
@@ -2152,7 +2161,7 @@ class MainWindow(QMainWindow):
         w.cancelled.connect(self._export_cancelled)
         self._export_worker = w
         self._t_export = time.monotonic()
-        self.lbl_export.setText("書き出し中…")
+        self.lbl_export.setText(T("書き出し中…"))
         self._run(w, w.finished, w.failed, w.cancelled)
         self._update_enabled()
 
@@ -2173,8 +2182,7 @@ class MainWindow(QMainWindow):
         self._export_worker = None
         self._sync_train_results()
         outdir = self._export_outdir
-        self.lbl_export.setText(f"{len(files)} ファイルを書き出しました "
-                                f"({time.monotonic() - self._t_export:.0f} 秒){note}<br>{outdir}")
+        self.lbl_export.setText(T("{0} ファイルを書き出しました ({1:.0f} 秒){2}<br>{3}").format(len(files), time.monotonic() - self._t_export, note, outdir))
         self._update_enabled()
 
     def _aside_note(self) -> str:
@@ -2182,14 +2190,14 @@ class MainWindow(QMainWindow):
         w = self._export_worker
         parts = []
         if w is not None and w.trashed:
-            parts.append(f"上書き前の {len(w.trashed)} ファイルはゴミ箱へ移しました")
+            parts.append(T("上書き前の {0} ファイルはゴミ箱へ移しました").format(len(w.trashed)))
         if w is not None and w.kept:
-            parts.append(f"上書き前の {len(w.kept)} ファイルは「上書き前」フォルダへ移しました")
+            parts.append(T("上書き前の {0} ファイルは「上書き前」フォルダへ移しました").format(len(w.kept)))
         old = getattr(self, "_note_digest_rename", None)
         if old:
-            parts.append(f"{old} は残し、別の名前で作りました")
+            parts.append(T("{0} は残し、別の名前で作りました").format(old))
         self._note_digest_rename = None
-        return ("<br>" + "。".join(parts)) if parts else ""
+        return ("<br>" + T("。").join(parts)) if parts else ""
 
     @Slot(str)
     def _sync_train_results(self) -> None:
@@ -2208,7 +2216,7 @@ class MainWindow(QMainWindow):
     def cancel_export(self) -> None:
         if self._export_worker is not None:
             self._export_worker.cancel()
-            self.lbl_export.setText("中止しています…")
+            self.lbl_export.setText(T("中止しています…"))
 
     @Slot(object)
     def _export_cancelled(self, files: list[Path]) -> None:
@@ -2216,20 +2224,18 @@ class MainWindow(QMainWindow):
             self._redo_ids -= self._export_worker.redone
         note = self._aside_note()
         if note:
-            QMessageBox.information(self, APP_NAME, "書き出しを中止しました。" + note.replace("<br>", "\n"))
+            QMessageBox.information(self, APP_NAME, T("書き出しを中止しました。") + note.replace("<br>", "\n"))
         self._export_worker = None
         self._sync_train_results()
-        self.lbl_export.setText(f"中止しました ({len(files)} ファイルは書き出し済み)。<br>"
-                                "続きは「書き出し済みのファイルは作り直さない」をオンにして"
-                                "もう一度書き出してください")
+        self.lbl_export.setText(T("中止しました ({0} ファイルは書き出し済み)。<br>続きは「書き出し済みのファイルは作り直さない」をオンにしてもう一度書き出してください").format(len(files)))
         self._update_enabled()
 
     @Slot(str)
     def _export_failed(self, msg: str) -> None:
         note = self._aside_note().replace("<br>", "\n")
         self._export_worker = None
-        self.lbl_export.setText("エラー")
-        QMessageBox.warning(self, APP_NAME, f"書き出しに失敗しました:\n{msg}{note}")
+        self.lbl_export.setText(T("エラー"))
+        QMessageBox.warning(self, APP_NAME, T("書き出しに失敗しました:\n{0}{1}").format(msg, note))
         self._update_enabled()
 
     # ---------- 一括処理
@@ -2247,27 +2253,27 @@ class MainWindow(QMainWindow):
     def _batch_add_files(self) -> None:
         start = str(self.settings.value("last_dir", str(Path.home())))
         files, _ = QFileDialog.getOpenFileNames(
-            self, "一括処理する動画", start,
-            "動画 (*.mp4 *.MP4 *.mov *.MOV *.mts *.MTS *.avi *.mxf *.MXF);;すべて (*)")
+            self, T("一括処理する動画"), start,
+            T("動画 (*.mp4 *.MP4 *.mov *.MOV *.mts *.MTS *.avi *.mxf *.MXF);;すべて (*)"))
         self._batch_add([Path(f) for f in files])
 
     def _batch_add_folder(self) -> None:
         start = str(self.settings.value("last_dir", str(Path.home())))
-        d = QFileDialog.getExistingDirectory(self, "動画が入ったフォルダ (SDカードなど)", start)
+        d = QFileDialog.getExistingDirectory(self, T("動画が入ったフォルダ (SDカードなど)"), start)
         if d:
             n0 = self.list_batch.count()
             self._batch_add([Path(d)])
             if self.list_batch.count() == n0:
-                QMessageBox.information(self, APP_NAME, "そのフォルダに動画が見つかりませんでした")
+                QMessageBox.information(self, APP_NAME, T("そのフォルダに動画が見つかりませんでした"))
 
     # ---------- 好きな動画をつなげる
     def _build_join_tab(self) -> QWidget:
         g = QWidget()
         v = QVBoxLayout(g)
-        note = QLabel("好きな動画を並べた順に1本につなげます。別の動画・別の夜の流星も混ぜられます。"
+        note = QLabel(T("好きな動画を並べた順に1本につなげます。別の動画・別の夜の流星も混ぜられます。"
                       "Finder から動画をドロップして追加、ドラッグで並べ替えできます。"
                       "このアプリで書き出した動画どうしならすぐにつながります"
-                      "(大きさや音声の有無が違う動画が混ざるときは、そろえて変換するので時間がかかります)。")
+                      "(大きさや音声の有無が違う動画が混ざるときは、そろえて変換するので時間がかかります)。"))
         note.setWordWrap(True)
         note.setStyleSheet("color:#aaa;")
         v.addWidget(note)
@@ -2277,40 +2283,40 @@ class MainWindow(QMainWindow):
         self.list_join.model().rowsRemoved.connect(lambda *_: self._update_enabled())
         v.addWidget(self.list_join, 1)
         h = QHBoxLayout()
-        b = QPushButton("動画を追加…")
+        b = QPushButton(T("動画を追加…"))
         b.clicked.connect(self._join_add_dialog)
         h.addWidget(b)
-        self.btn_join_checked = QPushButton("チェックした流星を追加")
-        self.btn_join_checked.setToolTip("検出結果でチェックした流星の、書き出し済みの動画を追加します"
-                                         "(「静止画 → 動画」がオンならそちらの動画)")
+        self.btn_join_checked = QPushButton(T("チェックした流星を追加"))
+        self.btn_join_checked.setToolTip(T("検出結果でチェックした流星の、書き出し済みの動画を追加します"
+                                         "(「静止画 → 動画」がオンならそちらの動画)"))
         self.btn_join_checked.clicked.connect(self._join_add_checked)
         h.addWidget(self.btn_join_checked)
-        for text, slot in [("上へ", lambda: self._join_move(-1)), ("下へ", lambda: self._join_move(1)),
-                           ("外す", self._join_remove), ("撮影時刻順に並べる", self._join_sort),
-                           ("クリア", lambda: (self.list_join.clear(), self._update_enabled()))]:
+        for text, slot in [(T("上へ"), lambda: self._join_move(-1)), (T("下へ"), lambda: self._join_move(1)),
+                           (T("外す"), self._join_remove), (T("撮影時刻順に並べる"), self._join_sort),
+                           (T("クリア"), lambda: (self.list_join.clear(), self._update_enabled()))]:
             b = QPushButton(text)
             b.clicked.connect(slot)
             h.addWidget(b)
         v.addLayout(h)
         h = QHBoxLayout()
-        h.addWidget(QLabel("保存先"))
+        h.addWidget(QLabel(T("保存先")))
         self.ed_join_out = QLineEdit(str(self.settings.value("join_out", "")))
-        self.ed_join_out.setPlaceholderText("例 /Volumes/…/ふたご座流星群_明るい流星.mp4")
+        self.ed_join_out.setPlaceholderText(T("例 /Volumes/…/ふたご座流星群_明るい流星.mp4"))
         h.addWidget(self.ed_join_out, 1)
-        b = QPushButton("参照…")
+        b = QPushButton(T("参照…"))
         b.clicked.connect(self._join_choose_out)
         h.addWidget(b)
         v.addLayout(h)
-        self.chk_join_mute = QCheckBox("音声を削除")
-        self.chk_join_mute.setToolTip("つなげた動画に音声を入れません(風の音などを消したいとき)")
+        self.chk_join_mute = QCheckBox(T("音声を削除"))
+        self.chk_join_mute.setToolTip(T("つなげた動画に音声を入れません(風の音などを消したいとき)"))
         self.chk_join_mute.setChecked(self.settings.value("join_mute", "false") == "true")
         self.chk_join_mute.toggled.connect(
             lambda on: self.settings.setValue("join_mute", "true" if on else "false"))
         v.addWidget(self.chk_join_mute)
         h = QHBoxLayout()
-        self.btn_join = QPushButton("つなげる")
+        self.btn_join = QPushButton(T("つなげる"))
         self.btn_join.clicked.connect(self.start_join)
-        self.btn_join_cancel = QPushButton("中止")
+        self.btn_join_cancel = QPushButton(T("中止"))
         self.btn_join_cancel.clicked.connect(lambda: self._join_worker and self._join_worker.cancel())
         h.addWidget(self.btn_join, 3)
         h.addWidget(self.btn_join_cancel, 1)
@@ -2344,8 +2350,8 @@ class MainWindow(QMainWindow):
     def _join_add_dialog(self) -> None:
         start = str(self.settings.value("join_dir", "")
                     or (self._video_outdir() if self.info else self._outbase()))
-        paths, _ = QFileDialog.getOpenFileNames(self, "つなげる動画を選ぶ", start,
-                                                "動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v)")
+        paths, _ = QFileDialog.getOpenFileNames(self, T("つなげる動画を選ぶ"), start,
+                                                T("動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v)"))
         self._join_add([Path(p) for p in paths])
 
     def _join_add_checked(self) -> None:
@@ -2369,8 +2375,7 @@ class MainWindow(QMainWindow):
         self._join_add(files)
         if missing:
             QMessageBox.information(
-                self, APP_NAME, f"まだ書き出していない流星が {len(missing)} 件あります。"
-                "先に「チェックした流星を書き出す」で書き出してから追加してください。")
+                self, APP_NAME, T("まだ書き出していない流星が {0} 件あります。先に「チェックした流星を書き出す」で書き出してから追加してください。").format(len(missing)))
 
     def _join_move(self, d: int) -> None:
         lw = self.list_join
@@ -2396,8 +2401,8 @@ class MainWindow(QMainWindow):
 
     def _join_choose_out(self) -> None:
         start = self.ed_join_out.text() or str(
-            (self._video_outdir() if self.info else self._outbase()) / "つなげた動画.mp4")
-        p, _ = QFileDialog.getSaveFileName(self, "つなげた動画の保存先", start, "MP4 (*.mp4)")
+            (self._video_outdir() if self.info else self._outbase()) / T("つなげた動画.mp4"))
+        p, _ = QFileDialog.getSaveFileName(self, T("つなげた動画の保存先"), start, "MP4 (*.mp4)")
         if p:
             self.ed_join_out.setText(p if p.lower().endswith(".mp4") else p + ".mp4")
 
@@ -2415,25 +2420,23 @@ class MainWindow(QMainWindow):
         if out.suffix.lower() != ".mp4":
             out = out.with_suffix(".mp4")
         if is_camera_card_path(out.parent):
-            QMessageBox.warning(self, APP_NAME, "SDカードのカメラ用フォルダには保存できません")
+            QMessageBox.warning(self, APP_NAME, T("SDカードのカメラ用フォルダには保存できません"))
             return
         if out in files:
-            QMessageBox.warning(self, APP_NAME, "つなげる動画と同じファイルには保存できません")
+            QMessageBox.warning(self, APP_NAME, T("つなげる動画と同じファイルには保存できません"))
             return
         aside = ""
         if out.exists():
             r = QMessageBox.question(
-                self, APP_NAME, f"{out.name} は既にあります。上書きしますか?\n"
-                "前のファイルはゴミ箱へ移します(ゴミ箱が使えないドライブでは同じフォルダの"
-                "「上書き前」フォルダへ移します)。",
+                self, APP_NAME, T("{0} は既にあります。上書きしますか?\n前のファイルはゴミ箱へ移します(ゴミ箱が使えないドライブでは同じフォルダの「上書き前」フォルダへ移します)。").format(out.name),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel)
             if r != QMessageBox.StandardButton.Yes:
                 return
             if QFile.moveToTrash(str(out)):
-                aside = "前のファイルはゴミ箱へ移しました。"
+                aside = T("前のファイルはゴミ箱へ移しました。")
             else:
-                aside = f"前のファイルは {put_aside([out])[0]} に移しました。"
+                aside = T("前のファイルは {0} に移しました。").format(put_aside([out])[0])
         out.parent.mkdir(parents=True, exist_ok=True)
         self.settings.setValue("join_out", str(out))
         w = JoinWorker(files, out, audio=not self.chk_join_mute.isChecked())
@@ -2446,7 +2449,7 @@ class MainWindow(QMainWindow):
         w.cancelled.connect(self._join_cancelled)
         self._join_worker = w
         self.pb_join.setRange(0, 0)
-        self.lbl_join.setText("準備しています…")
+        self.lbl_join.setText(T("準備しています…"))
         self._run(w, w.finished, w.failed, w.cancelled)
         self._update_enabled()
 
@@ -2458,23 +2461,23 @@ class MainWindow(QMainWindow):
 
     @Slot(object, bool)
     def _join_done(self, path: Path, reencoded: bool) -> None:
-        self._join_end(f"{self._join_n} 本をつなげました"
-                       + (" (形式が違う動画があったため、そろえて変換しました)" if reencoded else "")
-                       + f"。{self._join_aside}<br>{path}")
+        self._join_end(T("{0} 本をつなげました").format(self._join_n)
+                       + (T(" (形式が違う動画があったため、そろえて変換しました)") if reencoded else "")
+                       + T("。") + f"{self._join_aside}<br>{path}", ok=True)
 
     @Slot(str)
     def _join_failed(self, msg: str) -> None:
-        self._join_end("エラー" + (f"。{self._join_aside}" if self._join_aside else ""))
-        QMessageBox.warning(self, APP_NAME, f"つなげられませんでした:\n{msg}")
+        self._join_end(T("エラー") + (T("。") + self._join_aside if self._join_aside else ""))
+        QMessageBox.warning(self, APP_NAME, T("つなげられませんでした:\n{0}").format(msg))
 
     @Slot()
     def _join_cancelled(self) -> None:
-        self._join_end("中止しました。" + self._join_aside)
+        self._join_end(T("中止しました。") + self._join_aside)
 
-    def _join_end(self, text: str) -> None:
+    def _join_end(self, text: str, ok: bool = False) -> None:
         self._join_worker = None
         self.pb_join.setRange(0, 1)
-        self.pb_join.setValue(1 if "つなげました" in text else 0)
+        self.pb_join.setValue(1 if ok else 0)
         self.lbl_join.setText(text)
         self._update_enabled()
 
@@ -2483,7 +2486,7 @@ class MainWindow(QMainWindow):
         if not videos:
             return
         if not self._has_output():
-            QMessageBox.information(self, APP_NAME, "書き出す内容(動画・静止画・まとめた動画)を選んでください")
+            QMessageBox.information(self, APP_NAME, T("書き出す内容(動画・静止画・まとめた動画)を選んでください"))
             return
         base = self._check_outbase()
         if base is None:
@@ -2501,8 +2504,8 @@ class MainWindow(QMainWindow):
         w.finished.connect(self._batch_done)
         self._batch_worker = w
         self.log_batch.clear()
-        self.log_batch.appendPlainText(f"{len(videos)} 本を処理します → {base}"
-                                       + (f"  (時計補正 {offset:+.2f} 秒)" if offset else ""))
+        self.log_batch.appendPlainText(T("{0} 本を処理します → {1}").format(len(videos), base)
+                                       + (T("  (時計補正 {0:+.2f} 秒)").format(offset) if offset else ""))
         self.pb_batch_files.setMaximum(len(videos))
         self.pb_batch_files.setValue(0)
         self._t_start = time.monotonic()
@@ -2512,26 +2515,26 @@ class MainWindow(QMainWindow):
     def cancel_batch(self) -> None:
         if self._batch_worker is not None:
             self._batch_worker.cancel()
-            self.lbl_batch.setText("中止しています…")
+            self.lbl_batch.setText(T("中止しています…"))
 
     @Slot(int, int, str)
     def _batch_file_started(self, i: int, n: int, name: str) -> None:
         self.pb_batch_files.setValue(i)
-        self.lbl_batch.setText(f"{i + 1}/{n}  {name} を検出中…")
+        self.lbl_batch.setText(T("{0}/{1}  {2} を検出中…").format(i + 1, n, name))
         self._t_file = time.monotonic()
         self.pb_batch.setValue(0)
         self.pb_batch.setFormat("%p%")
 
     @Slot(int)
     def _batch_count(self, n: int) -> None:
-        self.pb_batch.setFormat(f"%p%   流星 {n} 件")
+        self.pb_batch.setFormat(T("%p%   流星 {0} 件").format(n))
 
     @Slot(int, int)
     def _batch_progress(self, done: int, total: int) -> None:
         self.pb_batch.setMaximum(max(total, 1))
         self.pb_batch.setValue(done)
         if done >= total:
-            self.lbl_batch.setText(self.lbl_batch.text().replace("検出中", "書き出し中"))
+            self.lbl_batch.setText(self.lbl_batch.text().replace(T("検出中"), T("書き出し中")))
 
     @Slot(object)
     def _batch_done(self, results: list) -> None:
@@ -2544,10 +2547,10 @@ class MainWindow(QMainWindow):
         el = time.monotonic() - self._t_start
         total = self.pb_batch_files.maximum()
         self.pb_batch_files.setValue(len(results))
-        head = "完了" if len(results) == total else f"中止 ({len(results)}/{total} 本まで)"
-        self.lbl_batch.setText(f"{head}: 処理 {len(done)} 本 / 流星 {n_m} 件 / {n_f} ファイル"
-                               + (f" / スキップ {n_skip} 本" if n_skip else "")
-                               + (f" / エラー {n_err} 本" if n_err else "")
+        head = T("完了") if len(results) == total else T("中止 ({0}/{1} 本まで)").format(len(results), total)
+        self.lbl_batch.setText(T("{0}: 処理 {1} 本 / 流星 {2} 件 / {3} ファイル").format(head, len(done), n_m, n_f)
+                               + (T(" / スキップ {0} 本").format(n_skip) if n_skip else "")
+                               + (T(" / エラー {0} 本").format(n_err) if n_err else "")
                                + f" ({fmt_pos(el)[:-3]})")
         self.log_batch.appendPlainText(self.lbl_batch.text())
         self._update_enabled()
@@ -2569,13 +2572,13 @@ class MainWindow(QMainWindow):
             return
         default = Path(self.ed_out.text() or self.info.path.parent) / \
             f"{self.info.path.stem}_events.json"
-        path, _ = QFileDialog.getSaveFileName(self, "検出結果を保存", str(default), "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, T("検出結果を保存"), str(default), "JSON (*.json)")
         if path:
             self.save_results(Path(path))
-            self.statusBar().showMessage(f"保存しました: {path}")
+            self.statusBar().showMessage(T("保存しました: {0}").format(path))
 
     def open_results_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "検出結果を開く",
+        path, _ = QFileDialog.getOpenFileName(self, T("検出結果を開く"),
                                               str(self.settings.value("last_dir", Path.home())),
                                               "JSON (*.json)")
         if path:
@@ -2593,7 +2596,7 @@ class MainWindow(QMainWindow):
                 ev.bbox = tuple(ev.bbox)
                 ev.hits = [LineHit(**h) if isinstance(h, dict) else h for h in ev.hits]
         except (OSError, ValueError, KeyError, TypeError) as e:
-            QMessageBox.warning(self, APP_NAME, f"読み込めません:\n{e}")
+            QMessageBox.warning(self, APP_NAME, T("読み込めません:\n{0}").format(e))
             return
         video = Path(video_str)
         if not video.exists():
@@ -2601,7 +2604,7 @@ class MainWindow(QMainWindow):
             if alt.exists():
                 video = alt
             else:
-                p, _ = QFileDialog.getOpenFileName(self, f"{video.name} の場所を指定",
+                p, _ = QFileDialog.getOpenFileName(self, T("{0} の場所を指定").format(video.name),
                                                    str(path.parent))
                 if not p:
                     return
@@ -2658,7 +2661,7 @@ class MainWindow(QMainWindow):
         self.chk_clock.setEnabled(settable)
         self.sp_offset.setEnabled(settable and self.chk_clock.isChecked())
         self.chk_stamp.setEnabled(settable)
-        self.chk_stamp.setToolTip("" if settable else "この動画には撮影時刻XMLが無いため使えません")
+        self.chk_stamp.setToolTip("" if settable else T("この動画には撮影時刻XMLが無いため使えません"))
 
 
 def apply_dark_theme(app: QApplication) -> None:

@@ -22,6 +22,7 @@ import numpy as np
 from tqdm import tqdm
 
 from . import checkpoint as ckpt
+from .i18n import T
 from .models import LineHit, MeteorEvent
 from .video import (
     ffmpeg_exe,
@@ -39,7 +40,7 @@ class DetectionCancelled(Exception):
 
     def __init__(self, hits: list[LineHit] | None = None, fps: float = 0.0,
                  done_frames: int = 0, total_frames: int = 0):
-        super().__init__("検出を中止しました")
+        super().__init__(T("検出を中止しました"))
         self.hits = hits or []
         self.fps = fps
         self.done_frames = done_frames    # 検出が終わったフレーム数(区間単位)

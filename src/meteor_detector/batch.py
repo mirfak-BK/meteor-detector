@@ -17,6 +17,7 @@ from .extract import (
     make_digest,
     put_aside,
 )
+from .i18n import T
 from .meta import ClipMeta, load_meta
 from .models import load_events, mark_completed, read_json, save_events
 
@@ -89,23 +90,23 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
     if skip_done and prev.get("completed"):
         res.skipped = True
         res.n_meteors = len(prev.get("events", []))
-        log(f"{video.name}: 完了済みのためスキップ ({res.outdir.name})")
+        log(T("{0}: 完了済みのためスキップ ({1})").format(video.name, res.outdir.name))
         return res
 
     info = probe(video)
-    log(f"{video.name}: {info.width}x{info.height} {info.frame_count / info.fps / 60:.1f} 分"
-        + (f"  録画開始 {meta.format_time(0)}" if meta else "  (撮影時刻XMLなし)"))
+    log(T("{0}: {1}x{2} {3:.1f} 分").format(video.name, info.width, info.height, info.frame_count / info.fps / 60)
+        + (T("  録画開始 {0}").format(meta.format_time(0)) if meta else T("  (撮影時刻XMLなし)")))
     pdict = ckpt.params_dict(params)
     reuse = resume and prev.get("detected") and prev.get("detect_params") == pdict
     if reuse:
         # 前回は検出まで終わって書き出し中に中断 → 検出結果を使い、未作成のファイルだけ書き出す
         _, meteors = load_events(json_path)
         n_rej = len(prev.get("rejected", []))
-        log(f"  前回の検出結果で書き出しを再開: 流星 {len(meteors)} 件")
+        log(T("  前回の検出結果で書き出しを再開: 流星 {0} 件").format(len(meteors)))
     else:
         cp = ckpt.checkpoint_path(res.outdir, video)
         if resume and (fr := ckpt.progress_fraction(cp, video, params, 0, info.frame_count)):
-            log(f"  前回の続きから検出を再開 (約 {fr * 100:.0f}% 検出済み)")
+            log(T("  前回の続きから検出を再開 (約 {0:.0f}% 検出済み)").format(fr * 100))
         meteors, rejected = detect(video, params, progress=progress, cancel=cancel,
                                    checkpoint=cp, resume=resume, workers=workers,
                                    hwaccel=hwaccel, on_count=on_count)
@@ -114,7 +115,7 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
                     clip_start=meta.time_at(0) if meta else None,
                     clock_offset=meta.clock_offset if meta else 0.0,
                     extra={"detected": True, "detect_params": pdict})
-        log(f"  流星 {len(meteors)} 件 (除外 {n_rej} 件)")
+        log(T("  流星 {0} 件 (除外 {1} 件)").format(len(meteors), n_rej))
     res.n_meteors, res.n_rejected = len(meteors), n_rej
 
     opts = dict(export_opts or {})
@@ -127,19 +128,19 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
                and not f.name.startswith("._") and f.suffix.lower() in (".mp4", ".tif", ".png", ".jpg")]
         if old:
             put_aside(old)
-            log(f"  前回の書き出しファイル {len(old)} 個を「{ASIDE_DIR}」フォルダへ移しました")
+            log(T("  前回の書き出しファイル {0} 個を「{1}」フォルダへ移しました").format(len(old), ASIDE_DIR))
     for ev in meteors:
         if cancel is not None and cancel():
             raise DetectionCancelled()
         when = f" {meta.format_time(ev.start_sec)}" if meta else ""
-        log(f"  #{ev.id}{when} を書き出し中…")
+        log(T("  #{0}{1} を書き出し中…").format(ev.id, when))
         res.files += export_event(video, ev, res.outdir, meta=meta, cancel=cancel, **opts)
         if ev.train_sec and ev.train_sec > 0.5 and ev.post_override is None:
-            log(f"    流星痕 {ev.train_sec:.1f} 秒 → 後の余白を延長")
+            log(T("    流星痕 {0:.1f} 秒 → 後の余白を延長").format(ev.train_sec))
     if opts.get("digest") and (segs := digest_segments_in(res.outdir, video,
                                                           bool(opts.get("combined")))
                                or digest_segments(res.files)):
-        log(f"  全流星を1本につなげています ({len(segs)} 本)…")
+        log(T("  全流星を1本につなげています ({0} 本)…").format(len(segs)))
         res.files.append(make_digest(segs, digest_path(res.outdir, video)))
     mark_completed(json_path)
     return res

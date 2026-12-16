@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import tifffile
 
+from .i18n import T
 from .video import iter_frames
 
 Mode = Literal["max", "mean", "median", "single"]
@@ -35,7 +36,7 @@ def composite(video: Path, start: int, end: int, mode: Mode = "max") -> np.ndarr
             acc += f
         n += 1
     if n == 0:
-        raise RuntimeError("フレームを読めませんでした")
+        raise RuntimeError(T("フレームを読めませんでした"))
     if mode == "median":
         return _median_uint8(stack)
     if mode == "mean":

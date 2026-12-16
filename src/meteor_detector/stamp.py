@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import T
+
 # 等幅フォント候補(数字の幅が揃い、時刻表示が揺れない)
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Menlo.ttc",
@@ -174,7 +176,7 @@ def parse_color(color: str | tuple) -> tuple[float, float, float]:
     if isinstance(color, str):
         c = color.lstrip("#")
         if len(c) != 6:
-            raise ValueError(f"色は #RRGGBB で指定してください: {color}")
+            raise ValueError(T("色は #RRGGBB で指定してください: {0}").format(color))
         return tuple(int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
     return tuple(v / 255.0 for v in color)  # type: ignore[return-value]
 

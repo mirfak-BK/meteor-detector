@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meteor Detector User Guide</title>
+<style>
+:root {
+  --bg: #12151b; --panel: #1a1e26; --panel2: #222733; --line: #2e3442;
+  --text: #e3e6ec; --muted: #9aa3b2; --accent: #ffd200; --accent2: #5ac8fa;
+  --ok: #6fd08c; --warn: #e8a33d; --code: #0d1016;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.75 -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+a { color: var(--accent2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line); padding: 22px 16px;
+}
+nav .brand { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+nav .brand span { color: var(--accent); }
+nav .ver { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav li { counter-increment: s; }
+nav li a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); font-size: 14px; }
+nav li a::before { content: counter(s) ". "; color: var(--muted); }
+nav li a:hover, nav li a.active { background: var(--panel2); text-decoration: none; }
+main { max-width: 980px; padding: 34px 48px 80px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .02em; }
+h1 .star { color: var(--accent); }
+.lead { color: var(--muted); margin: 0 0 26px; }
+section { padding-top: 14px; margin-bottom: 30px; }
+h2 {
+  font-size: 21px; margin: 18px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+h3 { font-size: 16.5px; margin: 22px 0 8px; color: #f1f3f7; }
+p { margin: 8px 0; }
+ul, ol.steps { padding-left: 1.4em; margin: 8px 0; }
+li { margin: 3px 0; }
+code {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
+  background: var(--panel2); padding: 1px 6px; border-radius: 4px; color: #f6e7a8;
+}
+.cmd {
+  position: relative; background: var(--code); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; margin: 10px 0; overflow-x: auto;
+}
+.cmd pre { margin: 0; font: 13px/1.6 "SF Mono", Menlo, Consolas, monospace; color: #dfe6f0; white-space: pre; }
+.cmd .copy {
+  position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 2px 9px; cursor: pointer;
+  background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 5px;
+}
+.cmd .copy:hover { color: var(--text); }
+.cmd .copy.done { color: var(--ok); border-color: var(--ok); }
+table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { background: var(--panel); color: var(--muted); font-weight: 600; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+.note, .warn, .tip {
+  border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.note { border-left: 4px solid var(--accent2); }
+.warn { border-left: 4px solid var(--warn); }
+.tip  { border-left: 4px solid var(--ok); }
+.note b, .warn b, .tip b { display: block; margin-bottom: 2px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.flow .st {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  font-size: 14px; min-width: 120px; text-align: center;
+}
+.flow .st small { display: block; color: var(--muted); font-size: 12px; }
+.flow .ar { color: var(--muted); }
+.screen {
+  display: grid; grid-template-columns: 34% 1fr; grid-template-rows: auto auto; gap: 8px;
+  background: #0f1217; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 12px 0;
+  font-size: 13px;
+}
+.screen .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.screen .pane b { color: var(--accent); }
+.screen .left { grid-row: 1 / span 2; }
+.screen .left div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.screen .left div:last-child { border-bottom: 0; }
+.kbd { font: 12px Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); }
+.muted { color: var(--muted); }
+footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 40px; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; }
+  main { padding: 24px 18px 60px; }
+  .screen { grid-template-columns: 1fr; }
+  .screen .left { grid-row: auto; }
+}
+@media print {
+  body { background: #fff; color: #000; }
+  nav, .copy { display: none; }
+  .layout { display: block; }
+  .cmd, .note, .warn, .tip, th, .flow .st, .screen, .screen .pane { background: #f6f6f6 !important; color: #000; border-color: #ccc; }
+  .cmd pre, code { color: #000; }
+  a { color: #000; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand"><span>☄</span> Meteor Detector</div>
+  <div class="ver">User Guide</div>
+  <ol id="toc">
+    <li><a href="#overview">What it does</a></li>
+    <li><a href="#setup">Setup (first time only)</a></li>
+    <li><a href="#launch">Launching</a></li>
+    <li><a href="#screen">The window</a></li>
+    <li><a href="#basic">Basic workflow</a></li>
+    <li><a href="#export">Export settings</a></li>
+    <li><a href="#box">Highlighting meteors</a></li>
+    <li><a href="#clock">Recording time and clock correction</a></li>
+    <li><a href="#batch">Batch processing (SD card)</a></li>
+    <li><a href="#join">Joining any videos</a></li>
+    <li><a href="#resume">Stopping and resuming</a></li>
+    <li><a href="#speed">Speed settings</a></li>
+    <li><a href="#files">Output files</a></li>
+    <li><a href="#cli">Command line</a></li>
+    <li><a href="#trouble">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1><span class="star">☄</span> Meteor Detector User Guide</h1>
+<p class="lead">An app that automatically finds meteors in night-sky videos and exports video clips and still images. <a href="MeteorDetector_使い方.html">日本語版はこちら</a></p>
+
+<section id="overview">
+<h2>What it does</h2>
+<ul>
+  <li><b>Automatic meteor detection</b> — analyzes the whole video and lists the time and position of every meteor. Aircraft (blinking lights moving at a steady speed), satellites (long-lasting trails) and noise are rejected automatically.</li>
+  <li><b>Video clips</b> — MP4 clips around each meteor (1 second before and after by default).</li>
+  <li><b>Still images</b> — a lighten composite of the frames showing the meteor (16-bit TIFF / PNG / JPEG).</li>
+  <li><b>Combined videos</b> — shows the still image for a few seconds, then the clip. The meteor can be circled with an ellipse or rectangle.</li>
+  <li><b>Recording time</b> — reads the recording time from the camera's XML (e.g. <code>C0085M01.XML</code>) and shows it at the bottom of the frame to 1/100 s (moved to the bottom left, bottom right, top, etc. when it would overlap the meteor). Camera clock errors can be corrected.</li>
+  <li><b>Batch processing</b> — processes many videos, such as an SD card folder, without review.</li>
+  <li><b>Stop and resume</b> — work that was stopped can be continued later.</li>
+</ul>
+</section>
+
+<section id="setup">
+<h2>Setup (first time only)</h2>
+<p>In Terminal, go to the project folder and run the setup script. It installs <code>uv</code> and <code>ffmpeg</code> with Homebrew and creates the Python environment.</p>
+<div class="cmd"><pre>cd meteor-detector      # the folder you downloaded (git clone)
+./setup.sh</pre></div>
+<p>Then measure the fastest reading setting for your Mac; detection will use it automatically from then on (takes a few minutes).</p>
+<div class="cmd"><pre>uv run meteor bench '/Volumes/…/C0085.MP4' --no-legacy</pre></div>
+<div class="note"><b>After updating</b>If an update adds new libraries, run <code>uv sync --all-groups</code>.</div>
+</section>
+
+<section id="launch">
+<h2>Launching</h2>
+<ul>
+  <li>Double-click <b><code>MeteorDetector.app</code></b> in the project folder (no Terminal window. You can also move it to the Dock or the Applications folder. If a warning appears the first time, right-click → "Open")</li>
+  <li>Double-click <code>MeteorDetector.command</code> in the project folder (opens Terminal)</li>
+  <li>Or run <code>uv run meteor-gui</code> in Terminal</li>
+</ul>
+<p>Settings (sensitivity, export settings, highlight favorites, etc.) are saved when you quit and restored next time.</p>
+<p>The display language follows your Mac's language (Japanese if Japanese is first, English otherwise). Change it in the "言語 / Language" menu; the change takes effect at the next launch.</p>
+</section>
+
+<section id="screen">
+<h2>The window</h2>
+<div class="screen">
+  <div class="pane left">
+    <div><b>Video</b> — open a video and see its information (resolution, recording start, camera model)</div>
+    <div><b>Detection</b> — range, sensitivity, minimum lengths, analysis resolution, parallel workers, reading method, mask, auto export, start/stop</div>
+    <div><b>Camera clock correction</b> — offset in seconds / calculated from a true time</div>
+    <div><b>Export</b> — output folder, what to export, highlight, time display, format, time before/after, export/stop</div>
+  </div>
+  <div class="pane"><b>Tabs at the top right</b><br>"Detection Results" … the meteor list (thumbnail, position, recorded time, duration, class, use checkbox)<br>"Batch" … process many videos<br>"Join Videos" … join any videos into one</div>
+  <div class="pane"><b>Preview at the bottom right</b><br>"Still (lighten)" … composite of the selected meteor (with the highlight settings applied)<br>"Video" … loops around the meteor</div>
+</div>
+</section>
+
+<section id="basic">
+<h2>Basic workflow (reviewing one video)</h2>
+<div class="flow">
+  <div class="st">① Open video<small>⌘O</small></div><span class="ar">→</span>
+  <div class="st">② Detect<small>Start Detection</small></div><span class="ar">→</span>
+  <div class="st">③ Review<small>check the meteors</small></div><span class="ar">→</span>
+  <div class="st">④ Clock correction<small>only if needed</small></div><span class="ar">→</span>
+  <div class="st">⑤ Export<small>checked meteors</small></div>
+</div>
+
+<h3>① Open a video</h3>
+<p>Choose a video with "Open Video…" (<span class="kbd">⌘</span><span class="kbd">O</span>). Videos can be opened directly from the SD card. If the camera's XML is in the same folder, the recording time is read from it.</p>
+
+<h3>② Detect</h3>
+<table>
+<tr><th>Setting</th><th>Description</th><th>Default</th></tr>
+<tr><td>Start / End</td><td>To detect only part of the video. Enter <code>3:00</code>, <code>1:02:03</code> or <code>184.2</code> (seconds). Empty = whole video</td><td>whole</td></tr>
+<tr><td>Sensitivity (threshold σ)</td><td>Smaller values catch fainter meteors but give more false detections</td><td>6.0</td></tr>
+<tr><td>Minimum length (segment)</td><td>Lines shorter than this in one frame are ignored (px at original resolution)</td><td>25 px</td></tr>
+<tr><td>Minimum length (whole meteor)</td><td>Paths shorter than this overall are not counted as meteors (px at original resolution)</td><td>60 px</td></tr>
+<tr><td>Lens focal length</td><td>"Match lengths" converts the two values above (25 px / 60 px for a 35mm lens) to this focal length. The length on the image is proportional to the focal length: 14 px / 34 px for 20mm, 36 px / 86 px for 50mm. Shorter values pick up short noise more easily, so make them a little longer if false detections increase</td><td>35 mm</td></tr>
+<tr><td>Analysis resolution</td><td>1/2 (standard), 1/4 (fast), full size (accurate, slow)</td><td>1/2</td></tr>
+<tr><td>Parallel workers</td><td>Number of sections analyzed at once. "Automatic" uses the bench result</td><td>Automatic</td></tr>
+<tr><td>Reading method</td><td>Software / hardware / hardware + GPU scaling. "Automatic" uses the bench result</td><td>Automatic</td></tr>
+<tr><td>Reject aircraft and satellites</td><td>Rejects blinking moving lights and long-lasting trails</td><td>on</td></tr>
+<tr><td>Local noise</td><td>Learns the noise level in each part of the frame and raises the threshold where noise is high (e.g. corners brightened by vignetting correction). Works automatically</td><td>automatic</td></tr>
+<tr><td>Mask</td><td>Paint areas that cause false detections (landscape, buildings, street lights) to exclude them (see "Mask" below). Also used in batch processing</td><td>none</td></tr>
+<tr><td>Export everything after detection without review</td><td>Exports automatically with the export settings when detection finishes</td><td>off</td></tr>
+</table>
+<p>"Start Detection" shows the progress, the time left and the number of meteors found so far (the count is an estimate updated every ~30 seconds of video; the final number is known when detection finishes. In batch processing it is shown in the progress bar). "Stop" stops at any time (<a href="#resume">you can continue later</a>).</p>
+
+<h3>③ Review</h3>
+<ul>
+  <li>Select a meteor in the list to see its lighten-composite still at the bottom right. The "Video" tab loops the clip around the meteor.</li>
+  <li>Check "Use" for the meteors to export (meteors are checked from the start). "Check all", "Uncheck all" and "Only meteors with a set time after" are also available.</li>
+  <li><b>Merging a meteor detected in pieces</b> — when one meteor was detected as two or more pieces (e.g. it faded in the middle), select them with <span class="kbd">⌘</span> or <span class="kbd">shift</span> and press "Merge selected into one meteor". It is treated as one meteor from start to end and keeps the earlier number. Files already exported under the numbers no longer used are moved to the Trash after confirmation. Then use "Check only selected" → "Export Checked Meteors" to remake it. The files under the kept number only show part of the meteor, so a merged meteor is always remade, even with "Don't remake exported files" on or "Keep existing files" chosen (the previous files go to the Trash). "Undo merge" works until you quit the app.</li>
+  <li><b>Re-exporting only some meteors</b> — "Check by number…" lets you enter export file numbers (e.g. <code>53, 85, 89, 92-94, 129</code>) to check only those meteors. Or select rows with <span class="kbd">⌘</span> / <span class="kbd">shift</span>-click (highlighted in blue) and press "Check only selected". It acts on the rows highlighted in blue, not on the rows with a checkmark. To remake existing files, turn off "Don't remake exported files" (you are asked before anything is overwritten).</li>
+  <li><b>Mask (excluding landscape etc. from detection)</b> — "Draw / Edit…" under "Mask" in the detection section shows the frame of the open video (with dark parts brightened). Paint the areas that cause false detections (landscape, buildings, street lights) red and press "Save and Use"; from the next detection on, the painted area is not searched.
+    <ul>
+      <li>Paint polygon: click to place points and double-click (or press return) to close and fill. Handy for following the horizon. esc cancels an unfinished polygon</li>
+      <li>Paint with brush / eraser: drag to paint or erase. "Width" changes the size. ⌘Z or "Undo" goes back</li>
+      <li>The mask is saved as <code>&lt;video&gt;_mask.png</code> in the "Mask" folder of the output folder and stays in use when you open other videos (handy for videos shot at the same place). When the place or direction changes, fix it with "Draw / Edit…" or press "Don't use". "File…" picks a mask made earlier. The previous version of a mask is kept in the "Previous versions" folder</li>
+      <li>When you save a mask, candidates in the current results that lie inside the mask (half or more of the path) are selected in the list. If they are false detections, delete them with "Delete selected". "Select candidates in mask" selects them again at any time</li>
+      <li>After the mask changes, an interrupted detection starts over instead of continuing</li>
+    </ul></li>
+  <li><b>Deleting false detections</b> — select false detections such as landscape (⌘ / shift for several) and press "Delete selected" or the delete key to remove them from the results. The saved results JSON (the JSON you opened, or <code>&lt;video&gt;_events.json</code> in the output folder) is updated too, and the JSON before the change is kept in the "Previous versions" folder next to it. If a deleted meteor was exported before, you are asked whether to move its files to the Trash (if kept, they end up in the video that joins all meteors).</li>
+  <li><b>Finding bright meteors / sorting</b> — click the "No.", "Duration", "Size" or "Brightness" header to sort by it (brightness, duration and size start with the largest; click again to reverse, another header to go back to time order). "Brightness" is the brightness of the meteor's line at detection; larger means brighter. Check only the bright ones, turn on "Join only the checked meteors into one video" and export to make a compilation of bright meteors.</li>
+  <li><b>Re-exporting part of the results</b> — only the checked meteors are exported. The file numbers in the "No." column never change once assigned, so re-exporting some meteors never overwrites the files of others. The video that joins all meteors is rebuilt from all meteor videos in the output folder.</li>
+  <li>Turn on <b>"Show rejected candidates"</b> to also see what was rejected as aircraft or noise. If a meteor was missed, check it and export it.</li>
+</ul>
+
+<h3>④ Clock correction</h3>
+<p>Only needed when the camera clock is off. See <a href="#clock">Recording time and clock correction</a>.</p>
+
+<h3>⑤ Export</h3>
+<p>Choose what to export in the export section and press "Export Checked Meteors". See <a href="#export">Export settings</a>.</p>
+
+<div class="tip"><b>Exporting again with different settings later</b>Open the <code>…_events.json</code> saved during export with "File → Open Detection Results…" (<span class="kbd">⌘</span><span class="kbd">⇧</span><span class="kbd">O</span>); the checkmarks and correction come back as they were. Change only the export settings and press "Export Checked Meteors" without detecting again ("Start Detection" analyzes the video from the beginning again).</div>
+</section>
+
+<section id="export">
+<h2>Export settings</h2>
+<table>
+<tr><th>Setting</th><th>Description</th></tr>
+<tr><td>Output folder</td><td>Where files go. A <code>date_filename</code> folder (e.g. <code>20261212_C0085</code>) is made for each video. Default <code>~/Movies/MeteorDetector</code>. "Open" shows it in Finder. The camera folders of an SD card (PRIVATE, DCIM, etc.) cannot be used</td></tr>
+<tr><td>Video clips (.mp4)</td><td>Clips around each meteor</td></tr>
+<tr><td>Still images (lighten composite)</td><td>The meteor frames lighten-composited over the background just before (noise reduced)</td></tr>
+<tr><td>Still image → video in one file</td><td>Shows the still for "Still image duration" (default 1 second), then the clip (<code>_combined.mp4</code>). The audio is delayed to match</td></tr>
+<tr><td>Circle meteors on the still</td><td>Circles the meteor with an ellipse/rectangle on the still of the combined video. <a href="#box">Details</a></td></tr>
+<tr><td>Join all meteors into one video</td><td>Joins the exported videos (combined videos if any) in time order (<code>_all_meteors.mp4</code>)</td></tr>
+<tr><td>Join only the checked meteors into one video</td><td>For a compilation of, for example, only bright meteors. Joins the checked meteors in time order and saves <code>&lt;video&gt;_&lt;name&gt;.mp4</code> (default name <code>selected</code>; e.g. <code>bright</code> → <code>C0088_bright.mp4</code>). With "Don't remake exported files" on, already exported meteors are just joined, so it is quick</td></tr>
+<tr><td>Remove audio</td><td>Exports silent videos</td></tr>
+<tr><td>Show recording time</td><td>Shows the recording time (e.g. <code>2026-12-12 22:44:54.23 JST</code>) at the bottom of every frame. Stills get the time the meteor appeared. If it would overlap the meteor or its highlight, it moves to the first free place in the order bottom center → bottom left → bottom right → top center → top left → top right (the same place within one meteor's files). Not available for videos without XML</td></tr>
+<tr><td>Still image format</td><td>TIFF (16-bit), PNG, JPEG</td></tr>
+<tr><td>Time before / after</td><td>Seconds added before and after the meteor (default 1 second each)</td></tr>
+<tr><td>Extend the time after while a meteor train is visible</td><td>If light (a meteor train) stays after a bright meteor, its duration is measured automatically and the time after is extended to "train + margin" (margin 2 s and maximum 60 s by default). Meteors without a train are unchanged. Changes in overall sky brightness, passing thin clouds and twinkling bright stars or planets (e.g. Jupiter) near the path do not extend it. When the measuring method improves, earlier measurements are discarded and measured again at export</td></tr>
+<tr><td>Time after per meteor</td><td>Double-click the "Time after" column to set the seconds for that meteor only (empty = automatic). After export, the measured train is shown (e.g. "train 2.5 s → 4.5 s")</td></tr>
+<tr><td>Don't remake exported files</td><td>Use this to continue an interrupted export. Turn it off to remake files with new settings. When it is off and files with the same names exist, they are listed and you choose: "Overwrite" (previous files go to the Trash; on drives without a Trash, to the "Previous versions" folder in the output folder) / "Keep existing files" / "Cancel". If the joined video of checked meteors already exists and is kept, the new one gets another name such as <code>_2</code></td></tr>
+</table>
+<div class="note"><b>About overwriting</b>Exporting to the same output folder replaces files with the same names (after asking). To keep earlier results as they are, change the output folder.</div>
+</section>
+
+<section id="box">
+<h2>Highlighting meteors</h2>
+<p>Faint meteors are hard to find even on the still of a combined video, so detected meteors can be circled.</p>
+<table>
+<tr><th>Setting</th><th>Description</th></tr>
+<tr><td>Shape</td><td><b>Ellipse (around start to end)</b> … an ellipse along the meteor's direction around its start and end (default)<br><b>Rectangle</b> … a rectangle around the meteor's area</td></tr>
+<tr><td>Also on still image files</td><td>When off, the highlight is only on the still of the combined video (the photos stay clean)</td></tr>
+<tr><td>Color</td><td>Press the button to choose a color</td></tr>
+<tr><td>Opacity / width</td><td>5–100%. Width is "automatic" (6 px for 4K) or set in px</td></tr>
+<tr><td>Favorites</td><td>"Save" stores the current shape, color, opacity and width under a name. Choose one from the list to apply it. "Delete" removes it</td></tr>
+</table>
+<p>Changes are shown immediately in the "Still (lighten)" preview at the bottom right.</p>
+</section>
+
+<section id="clock">
+<h2>Recording time and clock correction</h2>
+<h3>How the recording time is found</h3>
+<p>The time elapsed from the start of the video is added to the <b>recording start time</b> in the XML the camera records with the video (<code>C0085M01.XML</code> for Sony). The recording start is stored only to the second, so the absolute time can be off by up to just under a second, but time differences between meteors are exact.</p>
+<div class="note"><b>The timecode is not used</b>The XML timecode (LTC) is often unrelated to the clock depending on camera settings, and at 23.976p it counts at 24 fps, so it drifts from real time.</div>
+
+<h3>When the camera clock is off</h3>
+<p>Turn on "Correct" in "Camera clock correction" and give the offset in one of two ways. <b>True time = camera time + offset</b>.</p>
+<ol class="steps">
+  <li><b>Enter the offset in seconds</b> — e.g. <code>12.30</code> if the camera is 12.3 seconds slow.</li>
+  <li><b>Calculate from the true time at one moment</b> — enter a position in the video in "Position" (or press "Playback position" while the video preview plays) and the true time at that moment in "True time" (e.g. <code>22:45:06.50</code>), then press "Calculate". The offset is filled in.</li>
+</ol>
+<p>The corrected time is used in the list, the preview and all exported files, and saved in the results (JSON). In batch processing the correction, when on, applies to all videos.</p>
+</section>
+
+<section id="batch">
+<h2>Batch processing (SD card etc.)</h2>
+<p>The <b>"Batch" tab</b> at the top right runs "detect → export" for many videos without review.</p>
+<ol class="steps">
+  <li>Set detection, clock correction and export on the left</li>
+  <li>"Add Videos…" or "Add Folder…" (e.g. <code>PRIVATE/M4ROOT/CLIP</code> on the SD card). A folder adds every video in it (macOS <code>._</code> files are ignored)</li>
+  <li>"Start Batch". Progress and a log are shown in the tab</li>
+</ol>
+<p>With "Skip finished videos" (on by default), starting again skips finished videos and continues unfinished ones. Turn it off to remake everything with new settings.</p>
+<div class="warn"><b>About SD cards</b>Videos can be read directly from the SD card, but nothing is written onto the card (PRIVATE, DCIM, etc.). Output always goes to the output folder on the Mac.</div>
+</section>
+
+<section id="join">
+<h2>Joining any videos</h2>
+<p>The <b>"Join Videos" tab</b> at the top right joins the videos you choose into one, in the order listed. Meteors from other videos or other nights can be mixed.</p>
+<ol class="steps">
+  <li>Choose videos with "Add Videos…" or drop them from Finder onto the list. "Add checked meteors" adds the meteors checked in the results of the open video (the "still → video" files if that option is on)</li>
+  <li>Reorder: drag in the list or use "Up" / "Down". "Sort by recording time" orders meteor clips exported by this app by recording time (clock correction included; videos with unknown time go last). "Remove" takes a video off the list (the file is not deleted)</li>
+  <li>Choose "Save to" and press "Join". Turn on "Remove audio" for a silent video</li>
+</ol>
+<p>Videos exported by this app with the same settings are joined right away without re-encoding. If sizes, frame rates or audio differ, they are converted to the largest frame size and the most common frame rate first (this takes time; silent audio is added to videos without audio). If the destination exists you are asked, and when overwriting, the previous file goes to the Trash (or the "Previous versions" folder on drives without a Trash).</p>
+</section>
+
+<section id="resume">
+<h2>Stopping and resuming</h2>
+<table>
+<tr><th>Task</th><th>How to stop</th><th>How to continue</th></tr>
+<tr><td>Detection</td><td>"Stop" in the detection section</td><td>"Start Detection" again → "Continue" (same video and same detection settings)</td></tr>
+<tr><td>Export</td><td>"Stop" in the export section</td><td>Turn on "Don't remake exported files" and export again</td></tr>
+<tr><td>Batch</td><td>"Stop" in the Batch tab</td><td>"Start Batch" with "Skip finished videos" on</td></tr>
+<tr><td>Command</td><td><span class="kbd">control</span> + <span class="kbd">C</span></td><td>Run the same command again</td></tr>
+</table>
+<ul>
+  <li>Detection proceeds in sections of about 30 seconds; finished sections are saved in <code>…_detect_progress.json</code> in the output folder (deleted automatically when everything is done). When stopped, the meteors found in the finished sections are listed.</li>
+  <li>Files being exported are written to temporary files such as <code>….part.mp4</code> and get their real names only when complete, so stopping never leaves broken files.</li>
+</ul>
+</section>
+
+<section id="speed">
+<h2>Speed settings</h2>
+<p>Detection splits the video into sections of about 30 seconds and analyzes them in several processes at once. ffmpeg reads the video already downscaled and in grayscale; on a Mac, hardware decoding (VideoToolbox) can be used.</p>
+<table>
+<tr><th>Reading method</th><th>Description</th></tr>
+<tr><td>Software</td><td>Decoding on the CPU</td></tr>
+<tr><td>Hardware (VideoToolbox)</td><td>Decoding on the Apple Silicon media engine</td></tr>
+<tr><td>Hardware + GPU scaling</td><td>Also downscales on the GPU (about 1/4 of the data to transfer)</td></tr>
+</table>
+<p>The fastest combination depends on the Mac and the video. <code>meteor bench</code> measures it and saves the fastest setting, which "Automatic" then uses.</p>
+<div class="cmd"><pre>uv run meteor bench '/Volumes/…/C0085.MP4' --no-legacy</pre></div>
+<p class="muted">Example (MacBook Pro, 8 CPU cores, 4K 23.976p): hardware + GPU scaling with 4 workers ran at 113.7 fps, detecting a 43-minute video in about 9 minutes (about 8.8× the old method).</p>
+</section>
+
+<section id="files">
+<h2>Output files</h2>
+<p>The GUI and batch processing create them in <code>output folder/date_filename/</code> (e.g. <code>~/Movies/MeteorDetector/20261212_C0085/</code>).</p>
+<table>
+<tr><th>File</th><th>Contents</th></tr>
+<tr><td><code>C0085_meteor001.mp4</code></td><td>Video clip (around the meteor)</td></tr>
+<tr><td><code>C0085_meteor001.tif</code> (.png/.jpg)</td><td>Still image (lighten composite)</td></tr>
+<tr><td><code>C0085_meteor001_combined.mp4</code></td><td>Still → video combined video</td></tr>
+<tr><td><code>C0085_all_meteors.mp4</code></td><td>All meteors joined into one video</td></tr>
+<tr><td><code>C0085_selected.mp4</code> etc.</td><td>Only the checked meteors joined (with the name you chose)</td></tr>
+<tr><td><code>C0085_events.json</code></td><td>Detection results (meteor times and positions, rejected candidates, clock correction). Load it with "Open Detection Results"</td></tr>
+<tr><td><code>C0085_detect_progress.json</code></td><td>Detection progress (only when stopped; removed when finished)</td></tr>
+</table>
+<p>Meteor numbers (001, 002…) are assigned in time order at the first export and never change afterwards (the "No." column). Meteors exported later get the next numbers.</p>
+</section>
+
+<section id="cli">
+<h2>Command line</h2>
+<p>Everything is also available from Terminal. Run <code>uv run meteor &lt;command&gt;</code> in the project folder. <code>uv run meteor &lt;command&gt; --help</code> lists all options of a command.</p>
+
+<h3>Common examples</h3>
+<div class="cmd"><pre># Video information (resolution, duration, recording start, camera model)
+uv run meteor info '/Volumes/…/C0085.MP4'
+
+# Process the videos on an SD card without review
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP
+
+# For meteors that leave a train, extend the time after until it fades
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP --train
+
+# Combined videos (2 s still) + ellipse highlight + all meteors in one + silent
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP \
+  --combined --still-sec 2 --box --digest --no-audio
+
+# Detect → export one video (only part of it)
+uv run meteor run '/Volumes/…/C0085.MP4' --start 170 --end 200
+
+# Join any videos into one in recording-time order (other videos or nights are fine)
+uv run meteor join 'detector/20261212_C0085/C0085_meteor003_combined.mp4' \
+  'detector/20261213_C0088/C0088_meteor053_combined.mp4' --sort-time -o bright_meteors.mp4   # --no-audio for silent
+
+# Export again from the results with different settings
+uv run meteor extract ~/Movies/MeteorDetector/20261212_C0085/C0085_events.json \
+  -o ~/Movies/MeteorDetector/20261212_C0085_v2 --format png --no-timestamp
+
+# Clock correction (+12.3 s / calculated from the true time at one moment)
+uv run meteor batch /Volumes/…/CLIP --clock-offset 12.3
+uv run meteor run '/Volumes/…/C0085.MP4' --true-time 22:45:06.50 --at 184.18
+
+# Lighten-composite still of a range
+uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o stack.tif</pre></div>
+
+<h3>Commands</h3>
+<table>
+<tr><th>Command</th><th>Description</th></tr>
+<tr><td><code>info</code></td><td>Show basic information about a video</td></tr>
+<tr><td><code>detect</code></td><td>Detect and save to JSON (if stopped with <span class="kbd">control</span>+<span class="kbd">C</span>, the same command continues)</td></tr>
+<tr><td><code>extract</code></td><td>Export clips, stills, etc. from detection results (JSON)</td></tr>
+<tr><td><code>run</code></td><td>Detect → export in one go (default output <code>output/</code>)</td></tr>
+<tr><td><code>batch</code></td><td>Process many videos or folders without review (default output <code>~/Movies/MeteorDetector</code>)</td></tr>
+<tr><td><code>still</code></td><td>Still image composited from a range of frames (max = lighten / mean / median / single)</td></tr>
+<tr><td><code>join</code></td><td>Join any videos into one in the given order</td></tr>
+<tr><td><code>bench</code></td><td>Measure the speed of each reading method and number of workers, and save the fastest</td></tr>
+</table>
+
+<h3>Main options</h3>
+<table>
+<tr><th>Option</th><th>Description</th><th>Commands</th></tr>
+<tr><td><code>--sigma</code> / <code>--min-line</code> / <code>--min-extent</code> / <code>--scale</code></td><td>Sensitivity / minimum length (segment, px) / minimum length (whole meteor, px) / analysis downscale. Lengths are for a 35mm lens (14 / 34 for 20mm)</td><td>detect, run, batch</td></tr>
+<tr><td><code>--start</code> / <code>--end</code></td><td>Range to detect (s)</td><td>detect, run</td></tr>
+<tr><td><code>--workers</code> / <code>--hwaccel</code></td><td>Parallel workers (0 = automatic) / reading method (auto, none, videotoolbox, videotoolbox_gpu)</td><td>detect, run, batch</td></tr>
+<tr><td><code>--clock-offset</code></td><td>Clock correction (s)</td><td>detect, extract, run, batch</td></tr>
+<tr><td><code>--true-time</code> + <code>--at</code></td><td>Calculate the correction from the true time at one moment</td><td>detect, extract, run</td></tr>
+<tr><td><code>--no-timestamp</code></td><td>Do not show the recording time</td><td>extract, run, batch</td></tr>
+<tr><td><code>--format</code> / <code>--pre</code> / <code>--post</code></td><td>Still image format / time before and after (s)</td><td>extract, batch (run uses TIFF and 1 s)</td></tr>
+<tr><td><code>--no-clip</code> / <code>--no-still</code></td><td>Do not export clips / stills</td><td>batch (extract: <code>--no-still</code>)</td></tr>
+<tr><td><code>--combined</code> + <code>--still-sec</code></td><td>Combined videos and how long their still is shown</td><td>extract, run, batch</td></tr>
+<tr><td><code>--box</code></td><td>Add a highlight. <code>--box-shape ellipse|rect</code>, <code>--box-color "#FFD200"</code>, <code>--box-opacity 0.8</code>, <code>--box-width 0</code> (automatic), <code>--box-on-still</code></td><td>extract, run, batch</td></tr>
+<tr><td><code>--digest</code></td><td>All meteors in one video</td><td>extract, run, batch</td></tr>
+<tr><td><code>--train</code></td><td>Extend the time after while a meteor train is visible. <code>--train-margin 2</code> (margin, s), <code>--train-max 60</code> (maximum, s)</td><td>extract, run, batch</td></tr>
+<tr><td><code>--no-audio</code></td><td>Export silent videos</td><td>extract, run, batch, join</td></tr>
+<tr><td><code>--skip-existing</code></td><td>Do not remake existing files</td><td>extract, run, batch</td></tr>
+<tr><td><code>--overwrite</code></td><td>Remake existing files (previous files are moved to the "Previous versions" folder). Without either option, the command stops if files with the same names exist</td><td>extract, run, join</td></tr>
+<tr><td><code>--no-skip-done</code></td><td>Also remake finished videos</td><td>batch</td></tr>
+<tr><td><code>--no-resume</code></td><td>Detect from the start without using saved progress</td><td>detect</td></tr>
+</table>
+<p class="muted">Command help and messages follow the display language. Set <code>METEOR_LANG=en</code> or <code>METEOR_LANG=ja</code> to choose it explicitly.</p>
+</section>
+
+<section id="trouble">
+<h2>Troubleshooting</h2>
+<table>
+<tr><th>Problem</th><th>What to do</th></tr>
+<tr><td>0 meteors found</td><td>There may be no meteors in that range. To catch faint meteors, lower "Sensitivity" (e.g. 5.0) and set "Analysis resolution" to full size. Trying a few minutes first with a range is a quick check</td></tr>
+<tr><td>Many false detections</td><td>Raise "Sensitivity" (e.g. 7–8) and the minimum lengths. Use a mask for the landscape. "Show rejected candidates" shows what is being rejected</td></tr>
+<tr><td>No recording time shown</td><td>The camera's XML (<code>C0085M01.XML</code> etc.) must be in the same folder as the video. If you copied only the video, copy the XML too</td></tr>
+<tr><td>The time is off</td><td>Use the <a href="#clock">clock correction</a></td></tr>
+<tr><td>"ffmpeg failed" appears</td><td>Check the message shown. If ffmpeg is missing, run <code>brew install ffmpeg</code></td></tr>
+<tr><td>Detection is slow</td><td>Save the fastest setting with <code>meteor bench</code>. "Analysis resolution" 1/4 is even faster (faint meteors are missed more easily)</td></tr>
+<tr><td>Cannot output to the SD card</td><td>Writing into the camera folders is blocked because the camera may no longer read the card. Choose a folder on the Mac</td></tr>
+<tr><td>"Continue" is not offered</td><td>Resuming works only when the video, detection settings and range are the same as last time. Otherwise detection starts over</td></tr>
+</table>
+</section>
+
+<footer>Meteor Detector User Guide · See README.en.md for technical details</footer>
+</main>
+</div>
+
+<script>
+// Copy buttons for code blocks
+document.querySelectorAll(".cmd").forEach(function (box) {
+  var btn = document.createElement("button");
+  btn.className = "copy"; btn.textContent = "Copy";
+  btn.addEventListener("click", function () {
+    var text = box.querySelector("pre").innerText;
+    var done = function () { btn.textContent = "Copied"; btn.classList.add("done");
+      setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1500); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+  });
+  box.appendChild(btn);
+});
+// Table of contents: highlight the current section
+var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+var secs = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+function mark() {
+  var y = window.scrollY + 120, cur = 0;
+  secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+  links.forEach(function (a, i) { a.classList.toggle("active", i === cur); });
+}
+window.addEventListener("scroll", mark, { passive: true }); mark();
+</script>
+</body>
+</html>

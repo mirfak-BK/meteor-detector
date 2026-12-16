@@ -11,6 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .i18n import T
 from .models import MeteorEvent
 from .video import iter_frames, probe
 
@@ -40,7 +41,7 @@ def background(video: Path, n: int = 6, width: int = PREVIEW_WIDTH) -> np.ndarra
         acc += bgr
         count += 1
     if acc is None:
-        raise RuntimeError(f"フレームを読めません: {video.name}")
+        raise RuntimeError(T("フレームを読めません: {0}").format(video.name))
     img = (acc / count).astype(np.float32)
     h, w = img.shape[:2]
     if w > width:
@@ -54,7 +55,7 @@ def load(path: Path, width: int, height: int) -> np.ndarray:
     """マスク画像を読み、(height, width) の uint8 (255 = 調べる, 0 = 除外) にする。"""
     m = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if m is None:
-        raise RuntimeError(f"マスクを読めません: {path}")
+        raise RuntimeError(T("マスクを読めません: {0}").format(path))
     if m.shape != (height, width):
         m = cv2.resize(m, (width, height), interpolation=cv2.INTER_AREA)
     return np.where(m > 127, 255, 0).astype(np.uint8)
@@ -64,7 +65,7 @@ def save(path: Path, keep: np.ndarray) -> Path:
     """keep (255 = 調べる, 0 = 除外) を PNG で保存する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(path), keep):
-        raise RuntimeError(f"マスクを保存できません: {path}")
+        raise RuntimeError(T("マスクを保存できません: {0}").format(path))
     return path
 
 

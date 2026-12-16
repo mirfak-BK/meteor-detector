@@ -133,7 +133,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 
 <main>
 <h1><span class="star">☄</span> Meteor Detector 使い方</h1>
-<p class="lead">夜間に撮影した星空動画から流星を自動で見つけ、動画クリップと静止画を書き出すアプリです。</p>
+<p class="lead">夜間に撮影した星空動画から流星を自動で見つけ、動画クリップと静止画を書き出すアプリです。 <a href="MeteorDetector_Guide.html">English version</a></p>
 
 <!-- 1 -->
 <section id="overview">
@@ -169,6 +169,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
   <li>または、ターミナルで <code>uv run meteor-gui</code></li>
 </ul>
 <p>設定(感度・書き出しの設定・枠のお気に入りなど)は終了時に保存され、次回もそのまま使えます。</p>
+<p>表示の言語は Mac の言語設定に合わせます(いちばん上が日本語なら日本語、それ以外は英語)。メニュー「言語 / Language」で切り替えられます(次の起動から反映)。</p>
 </section>
 
 <!-- 4 -->
@@ -437,7 +438,7 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 <tr><td><code>--box</code></td><td>枠を付ける。<code>--box-shape ellipse|rect</code>、<code>--box-color "#FFD200"</code>、<code>--box-opacity 0.8</code>、<code>--box-width 0</code>(自動)、<code>--box-on-still</code></td><td>extract, run, batch</td></tr>
 <tr><td><code>--digest</code></td><td>全流星を1本の動画に</td><td>extract, run, batch</td></tr>
 <tr><td><code>--train</code></td><td>流星痕が見えているあいだ後の余白を延ばす。<code>--train-margin 2</code>(余裕・秒)、<code>--train-max 60</code>(上限・秒)</td><td>extract, run, batch</td></tr>
-<tr><td><code>--no-audio</code></td><td>無音で書き出す</td><td>extract, run, batch</td></tr>
+<tr><td><code>--no-audio</code></td><td>無音で書き出す</td><td>extract, run, batch, join</td></tr>
 <tr><td><code>--skip-existing</code></td><td>すでにあるファイルは作り直さない</td><td>extract, run, batch</td></tr>
 <tr><td><code>--overwrite</code></td><td>すでにあるファイルを作り直す(前のファイルは「上書き前」フォルダへ移す)。どちらも付けずに同じ名前のファイルがあると、何もせずに止まります</td><td>extract, run</td></tr>
 <tr><td><code>--no-skip-done</code></td><td>完了済みの動画も作り直す</td><td>batch</td></tr>

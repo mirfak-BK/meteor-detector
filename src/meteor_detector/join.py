@@ -19,6 +19,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .extract import X264, ExportCancelled, FFmpegError, _ffmpeg, make_digest
+from .i18n import T
 
 
 @dataclass(frozen=True)
@@ -34,16 +35,16 @@ class StreamInfo:
 def stream_info(path: Path) -> StreamInfo:
     ffprobe = shutil.which("ffprobe")
     if ffprobe is None:
-        raise FFmpegError("ffprobe が見つかりません (brew install ffmpeg)")
+        raise FFmpegError(T("ffprobe が見つかりません (brew install ffmpeg)"))
     r = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json",
                         str(path)], capture_output=True, text=True, errors="replace", check=False)
     if r.returncode != 0:
-        raise FFmpegError(f"動画を読めません: {path.name}\n{r.stderr.strip()[-500:]}")
+        raise FFmpegError(T("動画を読めません: {0}\n{1}").format(path.name, r.stderr.strip()[-500:]))
     data = json.loads(r.stdout or "{}")
     streams = data.get("streams", [])
     v = next((s for s in streams if s.get("codec_type") == "video"), None)
     if v is None:
-        raise FFmpegError(f"映像がありません: {path.name}")
+        raise FFmpegError(T("映像がありません: {0}").format(path.name))
     a = next((s for s in streams if s.get("codec_type") == "audio"), None)
     fps = Fraction(v.get("r_frame_rate") or v.get("avg_frame_rate") or "30/1")
     try:
@@ -121,7 +122,7 @@ def _convert(src: Path, dst: Path, w: int, h: int, fps: Fraction, audio: bool,
                     raise ExportCancelled() from None
         err = p.stderr.read() if p.stderr else ""
         if p.returncode != 0:
-            raise FFmpegError(f"{src.name} の変換に失敗しました:\n{err.strip()[-1000:]}")
+            raise FFmpegError(T("{0} の変換に失敗しました:\n{1}").format(src.name, err.strip()[-1000:]))
     finally:
         if p.poll() is None:
             p.kill()
@@ -139,15 +140,15 @@ def join_videos(files: list[Path], out: Path,
     """
     files = [Path(f) for f in files]
     if len(files) < 1:
-        raise ValueError("つなげる動画がありません")
+        raise ValueError(T("つなげる動画がありません"))
     if any(f.resolve() == out.resolve() for f in files):
-        raise ValueError(f"つなげる動画と同じファイルには保存できません: {out.name}")
+        raise ValueError(T("つなげる動画と同じファイルには保存できません: {0}").format(out.name))
     note = progress or (lambda i, n, msg: None)
     infos = [stream_info(f) for f in files]
     same = (len({i.video_sig for i in infos}) == 1
             and (not audio or len({i.audio_sig for i in infos}) == 1))
     if same:
-        note(0, 1, "つなげています…")
+        note(0, 1, T("つなげています…"))
         return make_digest(files, out, audio=audio), False
 
     # 形式がそろっていない: いちばん大きい画面サイズと、いちばん多いフレームレート(同数なら先の動画)に
@@ -163,11 +164,11 @@ def join_videos(files: list[Path], out: Path,
         for k, (f, info) in enumerate(zip(files, infos, strict=True)):
             if cancel is not None and cancel():
                 raise ExportCancelled()
-            note(k, len(files) + 1, f"形式をそろえています ({k + 1}/{len(files)}) {f.name}")
+            note(k, len(files) + 1, T("形式をそろえています ({0}/{1}) {2}").format(k + 1, len(files), f.name))
             dst = tmpdir / f"{k:04d}.mp4"
             _convert(f, dst, w, h, fps, audio, info.audio_sig is not None, cancel)
             parts.append(dst)
-        note(len(files), len(files) + 1, "つなげています…")
+        note(len(files), len(files) + 1, T("つなげています…"))
         return make_digest(parts, out), True
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

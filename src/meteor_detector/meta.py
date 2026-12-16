@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .i18n import T
+
 
 @dataclass
 class ClipMeta:
@@ -71,7 +73,7 @@ def parse_true_time(text: str, near: datetime) -> datetime:
         return dt if dt.tzinfo else dt.replace(tzinfo=near.tzinfo)
     parts = t.split(":")
     if len(parts) not in (2, 3):
-        raise ValueError(f"時刻の形式が不正です: {text} (例: 22:44:55.20)")
+        raise ValueError(T("時刻の形式が不正です: {0} (例: 22:44:55.20)").format(text))
     h, m = int(parts[0]), int(parts[1])
     sec = float(parts[2]) if len(parts) == 3 else 0.0
     base = near.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(seconds=sec)
@@ -97,7 +99,7 @@ def parse_xml(xml: Path) -> ClipMeta:
     root = ET.parse(xml).getroot()
     cd = root.find("{*}CreationDate")
     if cd is None or not cd.get("value"):
-        raise ValueError(f"CreationDate がありません: {xml}")
+        raise ValueError(T("CreationDate がありません: {0}").format(xml))
     meta = ClipMeta(xml=xml, start=datetime.fromisoformat(cd.get("value")))
     if (d := root.find("{*}Duration")) is not None:
         meta.duration_frames = int(d.get("value"))

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tips for Shooting Meteor Videos</title>
+<style>
+:root {
+  --bg: #12151b; --panel: #1a1e26; --panel2: #222733; --line: #2e3442;
+  --text: #e3e6ec; --muted: #9aa3b2; --accent: #ffd200; --accent2: #5ac8fa;
+  --ok: #6fd08c; --warn: #e8a33d; --code: #0d1016;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.75 -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+a { color: var(--accent2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line); padding: 22px 16px;
+}
+nav .brand { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+nav .brand span { color: var(--accent); }
+nav .ver { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav li { counter-increment: s; }
+nav li a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); font-size: 14px; }
+nav li a::before { content: counter(s) ". "; color: var(--muted); }
+nav li a:hover, nav li a.active { background: var(--panel2); text-decoration: none; }
+main { max-width: 980px; padding: 34px 48px 80px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .02em; }
+h1 .star { color: var(--accent); }
+.lead { color: var(--muted); margin: 0 0 26px; }
+section { padding-top: 14px; margin-bottom: 30px; }
+h2 {
+  font-size: 21px; margin: 18px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+h3 { font-size: 16.5px; margin: 22px 0 8px; color: #f1f3f7; }
+p { margin: 8px 0; }
+ul, ol.steps { padding-left: 1.4em; margin: 8px 0; }
+li { margin: 3px 0; }
+code {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
+  background: var(--panel2); padding: 1px 6px; border-radius: 4px; color: #f6e7a8;
+}
+.cmd {
+  position: relative; background: var(--code); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; margin: 10px 0; overflow-x: auto;
+}
+.cmd pre { margin: 0; font: 13px/1.6 "SF Mono", Menlo, Consolas, monospace; color: #dfe6f0; white-space: pre; }
+.cmd .copy {
+  position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 2px 9px; cursor: pointer;
+  background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 5px;
+}
+.cmd .copy:hover { color: var(--text); }
+.cmd .copy.done { color: var(--ok); border-color: var(--ok); }
+table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { background: var(--panel); color: var(--muted); font-weight: 600; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+.note, .warn, .tip {
+  border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.note { border-left: 4px solid var(--accent2); }
+.warn { border-left: 4px solid var(--warn); }
+.tip  { border-left: 4px solid var(--ok); }
+.note b, .warn b, .tip b { display: block; margin-bottom: 2px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.flow .st {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  font-size: 14px; min-width: 120px; text-align: center;
+}
+.flow .st small { display: block; color: var(--muted); font-size: 12px; }
+.flow .ar { color: var(--muted); }
+.screen {
+  display: grid; grid-template-columns: 34% 1fr; grid-template-rows: auto auto; gap: 8px;
+  background: #0f1217; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 12px 0;
+  font-size: 13px;
+}
+.screen .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.screen .pane b { color: var(--accent); }
+.screen .left { grid-row: 1 / span 2; }
+.screen .left div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.screen .left div:last-child { border-bottom: 0; }
+.kbd { font: 12px Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); }
+.muted { color: var(--muted); }
+footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 40px; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; }
+  main { padding: 24px 18px 60px; }
+  .screen { grid-template-columns: 1fr; }
+  .screen .left { grid-row: auto; }
+}
+@media print {
+  body { background: #fff; color: #000; }
+  nav, .copy { display: none; }
+  .layout { display: block; }
+  .cmd, .note, .warn, .tip, th, .flow .st, .screen, .screen .pane { background: #f6f6f6 !important; color: #000; border-color: #ccc; }
+  .cmd pre, code { color: #000; }
+  a { color: #000; }
+}
+.bar { display:flex; height:22px; border-radius:4px; overflow:hidden; border:1px solid var(--line); margin:4px 0 2px; }
+.bar .on { background: var(--accent); } .bar .off { background: #3a4152; }
+.bars td:first-child { width: 90px; }
+.ok { color: var(--ok); font-weight: 600; } .ng { color: var(--warn); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand">Meteor <span>video</span> tips</div>
+  <div class="ver">Shooting meteors with ZV-E1 / 4K 24p</div>
+  <ol id="toc">
+    <li><a href="#summary">Summary (recommended settings)</a></li>
+    <li><a href="#shutter">Shutter speed and gaps</a></li>
+    <li><a href="#lens">Lens and focal length</a></li>
+    <li><a href="#comp">Turn lens compensation off</a></li>
+    <li><a href="#rec">Recording format and quality</a></li>
+    <li><a href="#field">Preparing on site</a></li>
+    <li><a href="#app">Matching the app settings</a></li>
+    <li><a href="#c0104">Case study: more false detections at 20mm</a></li>
+  </ol>
+</nav>
+<main>
+<h1><span class="star">☄</span> Tips for shooting meteor videos</h1>
+<p class="lead">Settings and ideas for meteor videos that Meteor Detector detects easily and that look smooth. The Sony ZV-E1 at 4K 24p is used as the example (the same ideas apply to other cameras). <a href="流星動画撮影のアドバイス.html">日本語版はこちら</a></p>
+
+<section id="summary">
+<h2>Summary (recommended settings)</h2>
+<table>
+<tr><th>Item</th><th>Recommended</th><th>Why</th></tr>
+<tr><td>Frame rate</td><td>24p (23.98p)</td><td>Allows a long exposure per frame, so faint meteors and stars are recorded</td></tr>
+<tr><td>Shutter speed</td><td><b>1/25</b></td><td>Uses almost the whole frame interval (about 1/24 s) and gives a new image every frame. Almost no gaps and smooth motion</td></tr>
+<tr><td>Lens compensation</td><td><b>Shading compensation: Off</b> (also distortion and chromatic aberration compensation if they can be turned off)</td><td>Brightening the corners also brightens the noise, so false detections gather in the corners (<a href="#comp">details</a>)</td></tr>
+<tr><td>Aperture</td><td>Wide open to 1/3 stop down</td><td>Brightness first. If corner vignetting bothers you, stop down a little (better than brightening it in camera)</td></tr>
+<tr><td>ISO</td><td>So the sky background is not pure black and bright stars are not clipped</td><td>To record faint meteors. Too high adds noise and more false detections</td></tr>
+<tr><td>Recording</td><td>The highest bit rate possible (e.g. 100M at 24p)</td><td>Night-sky noise is hard to compress. At low bit rates compression artifacts (blocks, streaks) cause false detections</td></tr>
+<tr><td>Focus</td><td>MF. Magnify a bright star and make it as small as possible</td><td>Thin, sharp stars and meteors are easier to detect</td></tr>
+<tr><td>White balance</td><td>Fixed (not auto)</td><td>A color change during recording can be picked up as a change in brightness</td></tr>
+<tr><td>Image stabilization</td><td>Off on a tripod</td><td>Tiny stabilizer movements shake the stars and increase twinkling</td></tr>
+<tr><td>Camera clock</td><td>Set it to an accurate time (e.g. a smartphone) before shooting</td><td>Makes the time display accurate (the app can also correct it)</td></tr>
+</table>
+<div class="note"><b>Menu location (ZV-E1)</b>Lens compensation is under MENU → (Shooting) → [Image Quality/Rec] → [Lens Comp.]. Shading Comp. can be [Auto]/[Low]/[Off]. Some items cannot be turned off with some lenses.</div>
+</section>
+
+<section id="shutter">
+<h2>Shutter speed and gaps</h2>
+<p>Video takes <b>one frame every 1/24 s (about 41.7 ms)</b>. This interval does not change with the shutter speed. The shutter speed is <b>how long light is collected</b> within that interval.</p>
+<ul>
+<li>The distance the meteor moves during the exposure becomes the line in one frame</li>
+<li>The distance it moves during the rest of the interval becomes the <b>gap</b> to the line in the next frame</li>
+</ul>
+<p>So <b>the faster the shutter (shorter exposure), the shorter the lines and the longer the gaps</b>, and the lighten-composite still shows a dotted line.</p>
+<p>Exposures longer than 1/24 s (1/20, 1/15, 1/13 …) do not fit into one frame interval, so the camera takes one image over two frames and outputs the same image twice. Motion is jerky, and the unexposed rest of the two-frame time becomes a gap. <span class="muted">(The chart shows the estimated behavior. Yellow = exposure, gray = no exposure. 4 frames)</span></p>
+<table class="bars">
+<tr><th>Shutter</th><th>Exposure (4 frames)</th><th>Gap</th><th>Motion</th></tr>
+<tr><td>1/13</td><td style="width:45%"><div class="bar"><div class="on" style="width:46.163069544364504%"></div><div class="off" style="width:3.8369304556354953%"></div><div class="on" style="width:46.163069544364504%"></div><div class="off" style="width:3.8369304556354953%"></div></div></td><td>about 8%</td><td>× same image twice (effectively 12 fps)</td></tr>
+<tr><td>1/15</td><td style="width:45%"><div class="bar"><div class="on" style="width:39.988009592326144%"></div><div class="off" style="width:10.01199040767386%"></div><div class="on" style="width:39.988009592326144%"></div><div class="off" style="width:10.01199040767386%"></div></div></td><td>about 20%</td><td>× same image twice</td></tr>
+<tr><td>1/20</td><td style="width:45%"><div class="bar"><div class="on" style="width:29.976019184652277%"></div><div class="off" style="width:20.023980815347723%"></div><div class="on" style="width:29.976019184652277%"></div><div class="off" style="width:20.023980815347723%"></div></div></td><td>about 40%</td><td>× same image twice</td></tr>
+<tr><td>1/25</td><td style="width:45%"><div class="bar"><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div></div></td><td>about 4%</td><td>◎ new image every frame</td></tr>
+<tr><td>1/30</td><td style="width:45%"><div class="bar"><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div></div></td><td>about 20%</td><td>○</td></tr>
+<tr><td>1/50</td><td style="width:45%"><div class="bar"><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div></div></td><td>about 52%</td><td>○ but a dotted line</td></tr>
+</table>
+<div class="tip"><b>Conclusion</b>At 24p, <strong>1/25</strong> is best: a new image every frame, smooth, with a gap of about 4%. If it is too dark, use ISO and aperture instead of the shutter.</div>
+<p class="muted">Note: for a moving light such as a meteor, a shorter exposure hardly changes the brightness of the line (it depends on how long the light stays on one pixel). What gets darker is the sky background and the stars.</p>
+</section>
+
+<section id="lens">
+<h2>Lens and focal length</h2>
+<table>
+<tr><th>Focal length</th><th>Advantages</th><th>Watch out for</th></tr>
+<tr><td>Wide (e.g. 20mm)</td><td>Covers a wide area, so meteors are more likely to be in the frame</td><td>Meteors are small and short. Strong vignetting: dark, noisy corners. The app's minimum lengths must be shorter, which also picks up noise more easily</td></tr>
+<tr><td>Normal (e.g. 35mm)</td><td>Meteors are long, easy to detect and look good</td><td>Covers a smaller area</td></tr>
+</table>
+<ul>
+<li>The length of a meteor on the image is proportional to the focal length (20mm is about 0.57× of 35mm). In the app, "Lens focal length" → "Match lengths" converts the settings.</li>
+<li>Bright wide-angle lenses such as F1.4 have strong corner vignetting (with this 20mm, the corners are about half as bright as the center). Stopping down a little reduces the difference in vignetting and noise.</li>
+<li>With a mount adapter the camera often does not recognize the lens and applies no lens compensation. With native or supported lenses compensation is applied automatically, so check the settings in the next section.</li>
+</ul>
+</section>
+
+<section id="comp">
+<h2>Turn lens compensation off</h2>
+<p><b>Shading compensation</b> brightens the corners darkened by lens vignetting. It <b>brightens the noise too</b>, so in night-sky video only the corners look noisy.</p>
+<ul>
+<li>Meteor detection looks for places that got brighter than the previous frame, so false detections gather in the noisy corners.</li>
+<li>Distortion compensation warps and resamples the image, stretching noise grains so they look like short lines.</li>
+<li>All of these can be corrected later in editing software (uncorrected footage is better for checking and detecting meteors).</li>
+</ul>
+<div class="warn"><b>What this data showed</b>In the 20mm video (C0104), the corners were about half as bright as the center but the frame-to-frame noise was about 1.4–1.7× the center. Darker areas normally have less noise, so the camera is probably brightening the corners (shading compensation). With the 35mm lens (on a mount adapter) no compensation was applied and there was no problem.</div>
+</section>
+
+<section id="rec">
+<h2>Recording format and quality</h2>
+<ul>
+<li><b>Use a high bit rate.</b> Night-sky noise keeps moving in fine detail, which is the hardest kind of video to compress. At low bit rates, noise is kept differently in each frame type (I/P/B), and streaks and blocks appear in the frame differences. C0104 was about 57 Mbps (XAVC S 4K 8-bit 4:2:0), and false detections were slightly more frequent in P/I frames. At 24p you can choose the 100M setting, or XAVC S-I (intra) if your card supports it (a fast enough card is needed).</li>
+<li><b>Gamma and picture profiles.</b> Gammas that lift the shadows, such as HLG or S-Log, also lift the noise of the dark sky. For detection, a standard gamma has less noise and is easier to handle (grade the look later).</li>
+<li><b>Long continuous recording.</b> In this video, corner noise and false detections increased over time (44 in the first 5 minutes → 818 in the 5 minutes at 55–60 min). Noise increases as the sensor warms up. Place the camera so it is cooled by the air, or split the recording from time to time.</li>
+</ul>
+</section>
+
+<section id="field">
+<h2>Preparing on site</h2>
+<ul>
+<li><b>Dew</b>: wrap a lens heater around the lens. The sky can suddenly cloud over after midnight.</li>
+<li><b>Power</b>: for long sessions use external power (USB PD) or plan battery changes. Batteries last less in the cold.</li>
+<li><b>Card</b>: check capacity and speed (a class that supports the bit rate).</li>
+<li><b>Composition</b>: keep the ground small. Street lights, car lights and swaying trees cause false detections (they can be excluded with the app's mask). For a meteor shower, pointing a little away from the radiant gives longer meteors.</li>
+<li><b>Clock</b>: set the camera clock accurately. Recording a smartphone's clock at the start lets you check the offset later.</li>
+<li><b>Check focus and exposure</b>: record a few seconds before starting and play it back to see that stars are points and the sky is not too dark.</li>
+</ul>
+</section>
+
+<section id="app">
+<h2>Matching the app settings</h2>
+<table>
+<tr><th>Situation</th><th>App setting</th></tr>
+<tr><td>Different focal length</td><td>Enter it in "Lens focal length" and press "Match lengths" (14 px / 34 px for 20mm). If there are many false detections, make them a little longer (e.g. 18 / 40)</td></tr>
+<tr><td>False detections from landscape or street lights</td><td>"Mask" → "Draw / Edit…" and paint the ground</td></tr>
+<tr><td>Noisy corners</td><td>Handled automatically (the threshold is raised where the noise is high). On the camera, turn shading compensation off</td></tr>
+<tr><td>To catch faint meteors</td><td>Lower "Sensitivity" a little (6 → 5). False detections increase too, so combine with a mask</td></tr>
+<tr><td>The clock was off</td><td>"Camera clock correction"</td></tr>
+</table>
+</section>
+
+<section id="c0104">
+<h2>Case study: more false detections at 20mm (C0104)</h2>
+<p>An investigation of C0104, shot with a 20mm F1.4 lens (recognized by the camera) at 1/25.</p>
+<table>
+<tr><th>What was checked</th><th>Result</th></tr>
+<tr><td>Where the false detections are</td><td>Concentrated in the top-right and top-left corners and along the top edge (more than half of 5,686 candidates in the upper part of the frame)</td></tr>
+<tr><td>Corner brightness and noise</td><td>Corners about half as bright as the center but with about 1.4–1.7× the frame-to-frame noise → probably brightened by shading compensation</td></tr>
+<tr><td>Change over time</td><td>False detections increased as recording went on (44 in the first 5 minutes → 818 at 55–60 min). Corner noise increased too (probably sensor heating)</td></tr>
+<tr><td>Line length and direction</td><td>About 87% of false lines were shorter than 25 px (picked up with a minimum length of 14 px). 70% were close to horizontal (noise grains slightly joined sideways, compression effects)</td></tr>
+<tr><td>Compression</td><td>H.264 about 57 Mbps, Long GOP (I frame every 12 frames). Slightly more false detections in I/P frames</td></tr>
+<tr><td>Camera shake, duplicate frames</td><td>None (star positions within 0.02 px between frames, a new image every frame)</td></tr>
+</table>
+<div class="tip"><b>What the app does about it</b>It now learns the noise level in each part of the frame and raises the threshold where noise is high (areas with normal noise, such as the center, work as before). On 58–59 min of C0104 (70 seconds), meteors detected without a mask went from 804 to 1 (on the ground), and all candidates from 4,477 to 98. All 18 meteors in C0085 and C0088 (shot at 35mm) are still detected after the change.</div>
+<div class="note"><b>What to do when shooting</b>Turn shading compensation off, raise the bit rate and (if needed) stop down a little. This reduces the corner noise itself, and faint meteors become easier to catch.</div>
+</section>
+
+<footer>Meteor Detector — Tips for shooting meteor videos. Camera menu names follow the ZV-E1 Help Guide.</footer>
+</main>
+</div>
+<script>
+// Copy buttons for code blocks
+document.querySelectorAll(".cmd").forEach(function (box) {
+  var btn = document.createElement("button");
+  btn.className = "copy"; btn.textContent = "Copy";
+  btn.addEventListener("click", function () {
+    var text = box.querySelector("pre").innerText;
+    var done = function () { btn.textContent = "Copied"; btn.classList.add("done");
+      setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1500); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+  });
+  box.appendChild(btn);
+});
+// Table of contents: highlight the current section
+var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+var secs = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+function mark() {
+  var y = window.scrollY + 120, cur = 0;
+  secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+  links.forEach(function (a, i) { a.classList.toggle("active", i === cur); });
+}
+window.addEventListener("scroll", mark, { passive: true }); mark();
+</script>
+</body>
+</html>

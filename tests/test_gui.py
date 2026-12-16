@@ -175,8 +175,8 @@ def test_join_finishes_on_gui_thread(app, tmp_path, monkeypatch):
     w = MainWindow()
     threads = []
     orig = w._join_end
-    monkeypatch.setattr(w, "_join_end", lambda text: (threads.append(
-        QThread.currentThread() is app.thread()), orig(text)))
+    monkeypatch.setattr(w, "_join_end", lambda text, **kw: (threads.append(
+        QThread.currentThread() is app.thread()), orig(text, **kw)))
     w._join_add(files)
     w.ed_join_out.setText(str(tmp_path / "joined.mp4"))
     w.start_join()
@@ -393,3 +393,26 @@ def test_wheel_does_not_change_unfocused_values(app):
         wheel(sp)
         assert sp.value() != before
     w.close()
+
+
+def test_english_translations_are_complete():
+    """英語の表示: 画面・コマンドで使う日本語の文字列すべてに対訳があり、{0} などの置き場所が合う。"""
+    import ast
+    import re
+    from pathlib import Path
+
+    from meteor_detector.en import EN
+
+    src = Path(__file__).parents[1] / "src" / "meteor_detector"
+    missing, mismatch = [], []
+    for f in src.glob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if (isinstance(n, ast.Call) and getattr(n.func, "id", None) == "T" and n.args
+                    and isinstance(n.args[0], ast.Constant)):
+                k = n.args[0].value
+                if k not in EN:
+                    missing.append((f.name, k))
+                elif (sorted(re.findall(r"\{\d+[^}]*\}", k))
+                      != sorted(re.findall(r"\{\d+[^}]*\}", EN[k]))):
+                    mismatch.append(k)
+    assert not missing and not mismatch, (missing[:5], mismatch[:5])

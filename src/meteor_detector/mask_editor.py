@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import T
+
 EXCLUDE = QColor(255, 40, 40, 255)  # 除外範囲の色(表示は半透明)
 
 
@@ -222,20 +224,20 @@ class MaskDialog(QDialog):
 
     def __init__(self, parent, bg_rgb: np.ndarray, keep: np.ndarray | None, save_path: Path):
         super().__init__(parent)
-        self.setWindowTitle("マスク — 検出から除外する範囲(地上風景など)を塗る")
+        self.setWindowTitle(T("マスク — 検出から除外する範囲(地上風景など)を塗る"))
         self.save_path = save_path
         self.canvas = MaskCanvas(bg_rgb, keep)
         v = QVBoxLayout(self)
-        note = QLabel("赤く塗った範囲は流星を探しません。地上風景・建物・街灯など、誤検出が出る場所を塗ってください。"
+        note = QLabel(T("赤く塗った範囲は流星を探しません。地上風景・建物・街灯など、誤検出が出る場所を塗ってください。"
                       "多角形: クリックで頂点を置き、ダブルクリック(または return キー)で閉じて塗る。"
-                      "esc で描きかけの多角形を取り消し、⌘Z で1つ前に戻す。")
+                      "esc で描きかけの多角形を取り消し、⌘Z で1つ前に戻す。"))
         note.setWordWrap(True)
         note.setStyleSheet("color:#aaa;")
         v.addWidget(note)
         h = QHBoxLayout()
         self.tools = QButtonGroup(self)
-        for i, (key, label) in enumerate([("polygon", "多角形で塗る"), ("brush", "ブラシで塗る"),
-                                          ("eraser", "消しゴム")]):
+        for i, (key, label) in enumerate([("polygon", T("多角形で塗る")), ("brush", T("ブラシで塗る")),
+                                          ("eraser", T("消しゴム"))]):
             rb = QRadioButton(label)
             rb.setProperty("tool", key)
             self.tools.addButton(rb, i)
@@ -245,17 +247,17 @@ class MaskDialog(QDialog):
                 self.canvas.tool = "polygon"
         self.tools.buttonClicked.connect(self._tool_changed)
         h.addSpacing(12)
-        h.addWidget(QLabel("太さ"))
+        h.addWidget(QLabel(T("太さ")))
         self.sl_brush = QSlider(Qt.Orientation.Horizontal, minimum=2, maximum=200,
                                 value=self.canvas.brush)
         self.sl_brush.setFixedWidth(160)
         self.sl_brush.valueChanged.connect(lambda v: setattr(self.canvas, "brush", v))
         h.addWidget(self.sl_brush)
         h.addStretch(1)
-        b = QPushButton("1つ戻す")
+        b = QPushButton(T("1つ戻す"))
         b.clicked.connect(self.canvas.undo_last)
         h.addWidget(b)
-        b = QPushButton("全部消す")
+        b = QPushButton(T("全部消す"))
         b.clicked.connect(self.canvas.clear)
         h.addWidget(b)
         v.addLayout(h)
@@ -264,8 +266,8 @@ class MaskDialog(QDialog):
         v.addWidget(self.lbl)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
                               | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Save).setText("保存して使う")
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText("やめる")
+        bb.button(QDialogButtonBox.StandardButton.Save).setText(T("保存して使う"))
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(T("やめる"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
@@ -282,5 +284,4 @@ class MaskDialog(QDialog):
         self.canvas.update()
 
     def _update_label(self) -> None:
-        self.lbl.setText(f"除外する範囲: 画面の {self.canvas.excluded_ratio() * 100:.0f}%   "
-                         f"保存先: {self.save_path}")
+        self.lbl.setText(T("除外する範囲: 画面の {0:.0f}%   保存先: {1}").format(self.canvas.excluded_ratio() * 100, self.save_path))

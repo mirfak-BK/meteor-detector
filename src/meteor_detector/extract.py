@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from . import stamp
+from .i18n import T
 from .meta import ClipMeta
 from .models import MeteorEvent
 from .stamp import find_font
@@ -46,7 +47,7 @@ def part_path(out: Path) -> Path:
     return out.with_name(f"{out.stem}.part{out.suffix}")
 
 
-ASIDE_DIR = "上書き前"
+ASIDE_DIR = T("上書き前")
 
 
 def put_aside(files: list[Path]) -> list[Path]:
@@ -77,15 +78,15 @@ def _finish(part: Path, out: Path) -> Path:
 def _ffmpeg() -> str:
     exe = shutil.which("ffmpeg")
     if exe is None:
-        raise FFmpegError("ffmpeg が見つかりません (brew install ffmpeg)")
+        raise FFmpegError(T("ffmpeg が見つかりません (brew install ffmpeg)"))
     return exe
 
 
 def _run(cmd: list[str]) -> None:
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
     if r.returncode != 0:
-        raise FFmpegError(f"ffmpeg が失敗しました (終了コード {r.returncode}):\n"
-                          + (r.stderr.strip()[-1500:] or "(メッセージなし)"))
+        raise FFmpegError(T("ffmpeg が失敗しました (終了コード {0}):\n").format(r.returncode)
+                          + (r.stderr.strip()[-1500:] or T("(メッセージなし)")))
 
 
 def _frame_range(event: MeteorEvent, fps: float, n_frames: int,
@@ -179,8 +180,7 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
             if code != 0:
                 err.seek(0)
                 msg = err.read().decode(errors="replace").strip()[-1500:]
-                raise FFmpegError(f"ffmpeg が失敗しました (終了コード {code}):\n"
-                                  f"{msg or '(メッセージなし)'}")
+                raise FFmpegError(T("ffmpeg が失敗しました (終了コード {0}):\n{1}").format(code, msg or T('(メッセージなし)')))
         except BaseException:
             if proc.poll() is None:
                 proc.kill()
@@ -193,7 +193,7 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
 def make_digest(segments: list[Path], out: Path, audio: bool = True) -> Path:
     """同じ設定で書き出した動画をつなげて1本にする(再エンコードなし)。audio=False で音声を除く。"""
     if not segments:
-        raise ValueError("つなげる動画がありません")
+        raise ValueError(T("つなげる動画がありません"))
     ffmpeg = _ffmpeg()
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         for seg in segments:
