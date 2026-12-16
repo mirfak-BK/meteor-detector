@@ -416,3 +416,35 @@ def test_english_translations_are_complete():
                       != sorted(re.findall(r"\{\d+[^}]*\}", EN[k]))):
                     mismatch.append(k)
     assert not missing and not mismatch, (missing[:5], mismatch[:5])
+
+
+def test_stack_tab(app, tmp_path):
+    """「動画フレーム比較明合成」タブ: 追加して合成し、終わったら画面に結果を出す。"""
+    from PySide6.QtCore import QEventLoop, QTimer
+    from test_detect import make_video
+
+    from meteor_detector.gui import MainWindow
+
+    v = tmp_path / "s.avi"
+    make_video(v)
+    w = MainWindow()
+    assert [w.tabs_top.tabText(i) for i in range(w.tabs_top.count())][-2:] == [
+        "動画結合", "動画フレーム比較明合成"]
+    assert not w.btn_stack.isEnabled()
+    w._stack_add([v, v])
+    assert len(w.list_stack.paths()) == 1 and w.btn_stack.isEnabled()
+    w.ed_stack_out.setText(str(tmp_path / "out"))
+    w.cb_stack_fmt.setCurrentText("PNG")
+    w.cb_stack_mode.setCurrentIndex(0)
+    w.start_stack()
+    # QTest.qWait の間は別スレッドの Python がほとんど進まないので、ふつうのイベントループで待つ
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.timeout.connect(lambda: w._stack_worker is None and loop.quit())
+    timer.start(20)
+    QTimer.singleShot(30000, loop.quit)
+    loop.exec()
+    timer.stop()
+    assert (tmp_path / "out" / "s_lighten.png").is_file()
+    assert "1 枚の静止画を保存しました" in w.lbl_stack.text()
+    w.close()

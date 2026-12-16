@@ -401,8 +401,8 @@ EN: dict[str, str] = {
         "Output folder",
     "動画クリップ (.mp4)":
         "Video clips (.mp4)",
-    "静止画 (比較明合成)":
-        "Still images (lighten composite)",
+    "静止画 (流星のフレームを比較明合成)":
+        "Still image (lighten composite of the meteor frames)",
     "撮影時刻を表示 (タイムスタンプ)":
         "Show recording time (timestamp)",
     "静止画 → 動画 を1本にまとめた動画":
@@ -913,4 +913,68 @@ EN: dict[str, str] = {
         "Run detection → clip extraction → still images in one go.",
     "好きな動画を指定した順に1本に結合する(形式が違う動画が混ざっていてもよい)。":
         "Join any videos into one in the given order (videos of different formats can be mixed).",
+    "静止画 (切り出した範囲の全フレームを比較明合成)":
+        "Still image (lighten composite of all frames in the clip)",
+    "前後の余白(流星痕で延ばした分も含む)の全フレームを比較明合成します (_full.tif など)。流星痕も写りますが、範囲が長いと星も線になります":
+        "Lighten-composites every frame including the time before and after (and any extension for a meteor train) (_full.tif etc.). The train is included, but over a long range the stars become lines too",
+    "切り出した範囲の全フレームを比較明合成した静止画も作る (_full.tif など)":
+        "Also make a still image that lighten-composites all frames of the clip (_full.tif etc.)",
+    '{0}_ほか{1}本_lighten':
+        '{0}_and_{1}_more_lighten',
+    '指定した範囲にフレームがありません: {0}':
+        'No frames in the given range: {0}',
+    'フレームを読めませんでした: {0}':
+        'Could not read frames: {0}',
+    '画面の大きさが違う動画は1枚に合成できません: {0}':
+        'Videos with different frame sizes cannot be combined into one image: {0}',
+    '{0} を合成中… ({1}/{2})':
+        'Compositing {0}… ({1}/{2})',
+    '動画フレーム比較明合成':
+        'Lighten Composite',
+    '選んだ動画の全フレーム(範囲を指定すればその部分)を比較明合成して、静止画を作ります。動画ごとに1枚、または全部の動画を1枚にできます。Finder から動画をドロップして追加できます。撮影時刻を入れて書き出した動画では、時刻の文字も重なって写ります(時刻なしで書き出した動画を使うときれいです)。':
+        'Makes still images by lighten-compositing every frame of the chosen videos (or the given range). One image per video, or all videos in one image. Drop videos from Finder to add them. In videos exported with the recording time, the time text overlaps too (videos exported without the time give a clean result).',
+    '検出結果でチェックした流星の、書き出し済みの動画クリップを追加します':
+        'Adds the exported video clips of the meteors checked in the detection results',
+    '先頭から (例 0:05)':
+        'From the start (e.g. 0:05)',
+    '最後まで (例 0:20)':
+        'To the end (e.g. 0:20)',
+    '範囲 (各動画の)':
+        'Range (in each video)',
+    '「全部の動画を1枚に」は、画面の大きさがそろった動画どうしで使えます':
+        '"All videos in one image" works only for videos with the same frame size',
+    'まとめ方':
+        'Output',
+    '形式':
+        'Format',
+    '空欄なら1本目の動画と同じフォルダ':
+        'Empty = the folder of the first video',
+    '保存先フォルダ':
+        'Save to folder',
+    '比較明合成':
+        'Lighten Composite',
+    '比較明合成する動画を選ぶ':
+        'Choose videos to composite',
+    '動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)':
+        'Videos (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)',
+    '静止画の保存先フォルダ':
+        'Folder for the still images',
+    '動画ごとに1枚':
+        'One image per video',
+    '全部の動画を1枚に':
+        'All videos in one image',
+    '範囲の終わりは始めより後にしてください':
+        'The end of the range must be after the start',
+    'SDカードのカメラ用フォルダには保存できません。保存先フォルダを指定してください':
+        'Cannot save into the camera folders of an SD card. Choose a folder to save to',
+    '範囲は 0:05 や 12.5 のように入れてください':
+        'Enter the range like 0:05 or 12.5',
+    '比較明合成できませんでした:\n{0}':
+        'Could not make the lighten composite:\n{0}',
+    'このフォルダには保存できません。保存先フォルダを指定してください:\n{0}':
+        'Cannot save in this folder. Choose a folder to save to:\n{0}',
+    '保存先フォルダを作れません:\n{0}':
+        'Cannot create the folder:\n{0}',
+    '{0} 枚の静止画を保存しました:':
+        'Saved {0} still image(s):',
 }

@@ -257,12 +257,14 @@ def digest_segments_in(outdir: Path, video: Path, prefer_combined: bool) -> list
 
 
 def event_files(outdir: Path, video: Path, export_id: int, *, clip: bool = True,
-                still: bool = True, combined: bool = False, fmt: str = "tif") -> list[Path]:
+                still: bool = True, combined: bool = False, fmt: str = "tif",
+                full_still: bool = False) -> list[Path]:
     """export_event が作るファイル名(番号 export_id の流星)。"""
     base = outdir / f"{video.stem}_meteor{export_id:03d}"
     return ([base.with_suffix(".mp4")] if clip else []) \
         + ([base.with_suffix(f".{fmt}")] if still else []) \
-        + ([base.with_name(base.name + "_combined.mp4")] if combined else [])
+        + ([base.with_name(base.name + "_combined.mp4")] if combined else []) \
+        + ([base.with_name(f"{base.name}_full.{fmt}")] if full_still else [])
 
 
 def selected_digest_path(outdir: Path, video: Path, name: str) -> Path:
@@ -292,6 +294,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                  clip: bool = True, still: bool = True, fmt: str = "tif",
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
                  combined: bool = False, still_sec: float = 1.0, audio: bool = True,
+                 full_still: bool = False,
                  meta: ClipMeta | None = None, timestamp: bool = True,
                  font: str | None = None, skip_existing: bool = False,
                  box: dict | None = None, train: dict | None = None,
@@ -301,6 +304,8 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     clip     … 流星の前後の動画 (_meteorNNN.mp4)
     still    … 比較明合成の静止画 (_meteorNNN.tif 等)
     combined … 静止画を still_sec 秒表示 → 動画 の順に1本にした動画 (_meteorNNN_combined.mp4)
+    full_still … 切り出した範囲(前後の余白・流星痕の延長を含む)の全フレームの比較明合成
+                 (_meteorNNN_full.tif 等)。流星痕も写るが、長いと星も線になる
     timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
     audio=False なら動画を無音で書き出す。
     skip_existing=True なら、すでにあるファイルは作り直さない(中断後の続きの書き出し用)。
@@ -309,7 +314,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     box … 流星を囲む設定 {"shape": "ellipse"|"rect", "color": "#FFD200", "opacity": 0.8,
           "thickness": 0, "on_still": False}。楕円は流星の始点・終点を囲む向きで描く。まとめ動画の静止画に描き、on_still=True なら静止画ファイルにも描く。
     """
-    from .still import meteor_over_background, save_image
+    from .still import lighten, meteor_over_background, save_image
     from .train import effective_post
 
     # 流星ごとの指定、または流星痕が消えるまで後の余白を延ばす
@@ -324,6 +329,7 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
         "clip": base.with_suffix(".mp4") if clip else None,
         "still": base.with_suffix(f".{fmt}") if still else None,
         "combined": base.with_name(base.name + "_combined.mp4") if combined else None,
+        "full": base.with_name(f"{base.name}_full.{fmt}") if full_still else None,
     }
     todo = {k: t for k, t in targets.items()
             if t is not None and not (skip_existing and t.exists())}
@@ -365,6 +371,27 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
             part.unlink(missing_ok=True)
             raise
         written.append(_finish(part, todo["still"]))
+    if "full" in todo:
+        info = probe(video)
+        f0, f1 = _frame_range(event, info.fps, info.frame_count, pre, post)
+        try:
+            full = lighten(video, f0, f1, cancel=cancel)
+        except InterruptedError:
+            raise ExportCancelled() from None
+        if stamp_meta is not None:
+            full = stamp.apply_float(full, stamp_meta.format_time(event.start_sec), font, pos)
+        if box is not None and box.get("on_still"):
+            full = stamp.draw_highlight_float(
+                full, event.bbox, event.endpoints(), box.get("color", stamp.DEFAULT_BOX_COLOR),
+                box.get("opacity", 0.8), int(box.get("thickness", 0)), box.get("shape", "ellipse"))
+        part = part_path(todo["full"])
+        try:
+            save_image(full, part)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
+        written.append(_finish(part, todo["full"]))
+        check()
     if "combined" in todo:
         lead_img = boxed if boxed is not None else img
         lead = cv2.cvtColor((np.clip(lead_img, 0, 1) * 255 + 0.5).astype(np.uint8),

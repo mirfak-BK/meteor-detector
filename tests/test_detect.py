@@ -686,3 +686,79 @@ def test_local_noise_suppresses_noisy_corner(tmp_path):
     assert len(old + old_rej) > len(new + new_rej)           # 従来は隅に候補が出る
     assert not corner
     assert len(new) == 1 and 45 <= new[0].start_frame <= 52
+
+
+def test_full_still_uses_all_clip_frames(tmp_path):
+    """切り出した範囲の全フレームの比較明合成: 流星の後に残る光(流星痕)も写る。"""
+    import tifffile
+
+    from meteor_detector.extract import event_files, export_event
+    from meteor_detector.still import lighten
+
+    v = tmp_path / "C0002.avi"
+    w, h = 640, 360
+    vw = cv2.VideoWriter(str(v), cv2.VideoWriter_fourcc(*"MJPG"), 30, (w, h))
+    for i in range(40):
+        f = np.full((h, w), 10, np.uint8)
+        if 15 <= i < 20:
+            x0 = 100 + (i - 15) * 60
+            cv2.line(f, (x0, 80), (x0 + 60, 110), 230, 2)
+        if 22 <= i < 26:  # 流星が消えた後に残る光
+            cv2.circle(f, (500, 300), 6, 220, -1)
+        vw.write(cv2.cvtColor(f, cv2.COLOR_GRAY2BGR))
+    vw.release()
+    assert np.allclose(lighten(v, 15, 26), composite(v, 15, 26, "max"))
+
+    ev = MeteorEvent(id=3, start_frame=15, end_frame=19, fps=30.0, bbox=(100, 80, 400, 110),
+                     peak_brightness=50.0)
+    files = export_event(v, ev, tmp_path, clip=False, still=True, full_still=True,
+                         pre=0.2, post=0.3, timestamp=False)
+    assert [f.name for f in files] == ["C0002_meteor003.tif", "C0002_meteor003_full.tif"]
+    assert files == event_files(tmp_path, v, 3, clip=False, still=True, full_still=True)
+    still, full = (tifffile.imread(f) for f in files)
+    assert full[300, 500].max() > 40000 and still[300, 500].max() < 20000
+    assert full[95, 130].max() > 40000  # 流星も写っている
+
+
+def test_stack_videos(tmp_path):
+    """動画フレーム比較明合成: 動画ごと・全部を1枚・範囲指定・名前が重なれば _2。"""
+    import tifffile
+
+    from meteor_detector.still import stack_videos
+
+    def vid(name, spots, w=320, h=180):
+        p = tmp_path / name
+        vw = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"MJPG"), 10, (w, h))
+        for i in range(20):  # 2秒
+            f = np.full((h, w, 3), 10, np.uint8)
+            for frame, (x, y) in spots:
+                if i == frame:
+                    cv2.circle(f, (x, y), 5, (230, 230, 230), -1)
+            vw.write(f)
+        vw.release()
+        return p
+
+    a = vid("a.avi", [(2, (50, 50)), (15, (250, 120))])
+    b = vid("b.avi", [(8, (150, 90))])
+    out = tmp_path / "out"
+    steps = []
+    files = stack_videos([a, b], out, "tif", progress=lambda i, n, m: steps.append((i, n)))
+    assert [f.name for f in files] == ["a_lighten.tif", "b_lighten.tif"]
+    ia, ib = (tifffile.imread(f) for f in files)
+    assert ib[90, 150].min() > 50000
+    assert ia[50, 50].min() > 50000 and ia[120, 250].min() > 50000 and ia[90, 150].max() < 10000
+    assert steps[-1] == (40, 40)
+    (one,) = stack_videos([a, b], out, "png", together=True)
+    assert one.name == "a_ほか1本_lighten.png"
+    img = cv2.imread(str(one))
+    assert all(img[y, x].min() > 200 for x, y in [(50, 50), (250, 120), (150, 90)])
+    (rng,) = stack_videos([a], out, "tif", start_sec=1.0)                   # 1秒目から: 2フレーム目は入らない
+    assert rng.name == "a_lighten_2.tif"
+    ir = tifffile.imread(rng)
+    assert ir[50, 50].max() < 10000 and ir[120, 250].min() > 50000
+    c = vid("c.avi", [], w=640, h=360)
+    with pytest.raises(ValueError):
+        stack_videos([a, c], out, together=True)                            # 大きさが違う
+    with pytest.raises(ValueError):
+        stack_videos([a], out, start_sec=5.0)                               # 範囲にフレームが無い
+    assert not list(out.glob("*.part.*"))

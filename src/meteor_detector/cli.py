@@ -171,6 +171,8 @@ def detect_cmd(video, out, scale, sigma, min_line, min_extent, max_frames, mask,
 @click.option("--post", default=1.0, show_default=True, help=T("後余白(秒)"))
 @click.option("--copy", is_flag=True, help=T("再エンコードせずコピー(高速・位置は粗い)"))
 @click.option("--still/--no-still", default=True, show_default=True, help=T("静止画も作る"))
+@click.option("--full-still", is_flag=True,
+              help=T("切り出した範囲の全フレームを比較明合成した静止画も作る (_full.tif など)"))
 @click.option("--format", "fmt", type=click.Choice(["tif", "png", "jpg"]), default="tif",
               show_default=True)
 @click.option("--timestamp/--no-timestamp", default=True, show_default=True,
@@ -201,7 +203,7 @@ def detect_cmd(video, out, scale, sigma, min_line, min_extent, max_frames, mask,
 @click.option("--digest/--no-digest", default=False, show_default=True,
               help=T("全流星を1本の動画に結合する (_all_meteors.mp4)"))
 @_clock_options
-def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
+def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font, full_still=False,
                 combined=False, still_sec=1.0, digest=False, audio=True, skip_existing=False,
                 overwrite=False, train=False, train_margin=2.0, train_max=60.0, box=False, box_shape="ellipse",
                 box_color="#FFD200", box_opacity=0.8, box_width=0, box_on_still=False,
@@ -228,7 +230,8 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
             e.id = e.export_id
     existing = [] if skip_existing else [
         f for e in events for f in event_files(outdir, video, e.id, clip=True, still=still,
-                                               combined=combined, fmt=fmt) if f.is_file()]
+                                               combined=combined, fmt=fmt,
+                                               full_still=full_still) if f.is_file()]
     if existing and not overwrite:
         names = "\n".join(f"  {f.name}" for f in existing[:10])
         more = T("\n  …ほか {0} 個").format(len(existing) - 10) if len(existing) > 10 else ""
@@ -240,6 +243,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
     written: list[Path] = []
     for e in events:
         files = export_event(video, e, outdir, clip=True, still=still, fmt=fmt, pre=pre,
+                             full_still=full_still,
                              post=post, copy=copy, combined=combined, still_sec=still_sec,
                              audio=audio, skip_existing=skip_existing,
                              box=_box_opts(box, box_color, box_opacity, box_width, box_on_still,
@@ -272,6 +276,8 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
 @click.option("--timestamp/--no-timestamp", default=True, show_default=True, help=T("撮影時刻を表示"))
 @click.option("--clip/--no-clip", default=True, show_default=True, help=T("動画クリップを書き出す"))
 @click.option("--still/--no-still", default=True, show_default=True, help=T("静止画を書き出す"))
+@click.option("--full-still", is_flag=True,
+              help=T("切り出した範囲の全フレームを比較明合成した静止画も作る (_full.tif など)"))
 @click.option("--format", "fmt", type=click.Choice(["tif", "png", "jpg"]), default="tif",
               show_default=True)
 @click.option("--pre", default=1.0, show_default=True, help=T("前余白(秒)"))
@@ -308,7 +314,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
 def batch_cmd(paths, outbase, scale, sigma, min_line, min_extent, clock_offset, timestamp, clip, still, fmt,
               pre, post, combined, still_sec, audio, skip_existing, box, box_shape, box_color,
               box_opacity, box_width, box_on_still, train, train_margin, train_max, digest,
-              skip_done, workers, hwaccel) -> None:
+              skip_done, workers, hwaccel, full_still=False) -> None:
     """動画ファイル・フォルダ(SDカード等)をまとめて、確認なしで検出→書き出し。
 
     Ctrl+C で中断しても、同じコマンドで続きから再開する(終わった動画は飛ばし、
@@ -324,7 +330,7 @@ def batch_cmd(paths, outbase, scale, sigma, min_line, min_extent, clock_offset, 
         raise click.UsageError(T("動画が見つかりません"))
     click.echo(T("{0} 本の動画を処理します → {1}").format(len(videos), outbase))
     p = DetectParams(scale=scale, sigma=sigma, min_line=min_line, min_extent=min_extent)
-    opts = {"clip": clip, "still": still, "fmt": fmt, "pre": pre, "post": post,
+    opts = {"clip": clip, "still": still, "full_still": full_still, "fmt": fmt, "pre": pre, "post": post,
             "timestamp": timestamp, "combined": combined, "still_sec": still_sec,
             "digest": digest, "audio": audio, "skip_existing": skip_existing,
             "box": _box_opts(box, box_color, box_opacity, box_width, box_on_still, box_shape),
@@ -492,11 +498,13 @@ def still_cmd(video, start, end, mode, out) -> None:
 @click.option("--overwrite", is_flag=True,
               help=T("すでにある書き出しファイルを作り直す(前のファイルは「上書き前」フォルダへ移す)"))
 @click.pass_context
+@click.option("--full-still", is_flag=True,
+              help=T("切り出した範囲の全フレームを比較明合成した静止画も作る (_full.tif など)"))
 def run_cmd(ctx, video, outdir, scale, sigma, min_line, min_extent, max_frames, mask, t0, t1, workers,
             decoder, hwaccel,
             clock_offset, true_time, at_sec, timestamp, combined, still_sec, audio,
             skip_existing, overwrite, box, box_shape, box_color, box_opacity, box_width, box_on_still,
-            train, train_margin, train_max, digest) -> None:
+            train, train_margin, train_max, digest, full_still=False) -> None:
     """検出 → 切り出し → 静止画 を一括実行。"""
     js = outdir / f"{video.stem}_events.json"
     ctx.invoke(detect_cmd, video=video, out=js, scale=scale, sigma=sigma,
@@ -506,6 +514,7 @@ def run_cmd(ctx, video, outdir, scale, sigma, min_line, min_extent, max_frames, 
                true_time=true_time, at_sec=at_sec, resume=True)
     ctx.invoke(extract_cmd, events_json=js, outdir=outdir, pre=1.0, post=1.0,
                copy=False, still=True, fmt="tif", timestamp=timestamp, font=None,
+               full_still=full_still,
                combined=combined, still_sec=still_sec, digest=digest, audio=audio,
                skip_existing=skip_existing, overwrite=overwrite, box=box, box_shape=box_shape,
                box_color=box_color,

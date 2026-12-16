@@ -123,6 +123,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
     <li><a href="#clock">撮影時刻と時計の補正</a></li>
     <li><a href="#batch">一括処理(SDカード)</a></li>
     <li><a href="#join">動画結合</a></li>
+    <li><a href="#stack">動画フレーム比較明合成</a></li>
     <li><a href="#resume">中断と再開</a></li>
     <li><a href="#speed">速さの設定</a></li>
     <li><a href="#files">出力されるファイル</a></li>
@@ -255,7 +256,8 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><th>項目</th><th>説明</th></tr>
 <tr><td>出力フォルダ</td><td>書き出し先。動画ごとに <code>撮影日_ファイル名</code>(例 <code>20261212_C0085</code>)のフォルダを作ります。既定は <code>~/Movies/MeteorDetector</code>。「開く」で Finder 表示。SDカードのカメラ用フォルダ(PRIVATE・DCIM など)は指定できません</td></tr>
 <tr><td>動画クリップ (.mp4)</td><td>流星の前後を切り出した動画</td></tr>
-<tr><td>静止画 (比較明合成)</td><td>流星のフレームを、直前の背景(ノイズを減らしたもの)に比較明合成した1枚</td></tr>
+<tr><td>静止画 (流星のフレームを比較明合成)</td><td>流星のフレームを、直前の背景(ノイズを減らしたもの)に比較明合成した1枚</td></tr>
+<tr><td>静止画 (切り出した範囲の全フレームを比較明合成)</td><td>動画クリップと同じ範囲(前後の余白、流星痕で延ばした分も含む)の全フレームを比較明合成した1枚(<code>_full.tif</code> など)。流星痕も写ります。範囲が長いと星も日周運動で短い線になります。撮影時刻は流星が現れた時刻、枠は「静止画ファイルにも付ける」がオンのとき描きます</td></tr>
 <tr><td>静止画 → 動画 を1本にまとめた動画</td><td>静止画を「静止画の表示時間」(既定 1 秒)見せてから、流星の動画を続けます(<code>_combined.mp4</code>)。音声は静止画の分だけ遅らせて合わせます</td></tr>
 <tr><td>静止画の流星を囲む</td><td>まとめ動画の静止画で流星を楕円/四角で囲みます。<a href="#box">詳しく</a></td></tr>
 <tr><td>全流星を1本の動画に結合する</td><td>書き出した動画(まとめ動画があればそちら)を時刻順に結合します(<code>_all_meteors.mp4</code>)</td></tr>
@@ -326,6 +328,19 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <p>このアプリで同じ設定で書き出した動画どうしなら、再エンコードせずにすぐ結合できます。大きさ・フレームレート・音声の有無が違う動画が混ざるときは、いちばん大きい画面サイズと、いちばん多いフレームレートにそろえて変換してから結合します(時間がかかります。音声の無い動画には無音を付けます)。保存先が既にあるときは確認し、上書きする場合は前のファイルをゴミ箱(使えないドライブでは「上書き前」フォルダ)へ移します。</p>
 </section>
 
+<section id="stack">
+<h2>動画フレーム比較明合成</h2>
+<p>右上の <b>「動画フレーム比較明合成」タブ</b> で、選んだ動画の全フレームを比較明合成した静止画を作ります。流星痕まで写した1枚や、複数の流星を1枚にまとめた写真が作れます。</p>
+<ol class="steps">
+  <li>「動画を追加…」で動画を選ぶか、Finder から一覧へドロップ。「チェックした流星を追加」で、開いている動画の検出結果でチェックした流星の書き出し済みクリップを追加できます</li>
+  <li>必要なら「範囲」(各動画の何秒から何秒まで。空欄なら全部)、「まとめ方」(<b>動画ごとに1枚</b> / <b>全部の動画を1枚に</b>)、「形式」(TIFF 16bit・PNG・JPEG)、「保存先フォルダ」(空欄なら1本目の動画と同じフォルダ)を決める</li>
+  <li>「比較明合成」を押す。途中で「中止」もできます</li>
+</ol>
+<p>ファイル名は <code>&lt;動画名&gt;_lighten.tif</code>(全部を1枚にしたときは <code>&lt;1本目の動画名&gt;_ほかN本_lighten.tif</code>)。同じ名前があるときは上書きせず <code>_2</code> などを付けます。</p>
+<div class="note"><b>きれいに作るには</b>撮影時刻を入れて書き出したクリップでは、時刻の文字も重なって写ります。「撮影時刻を表示」をオフにして書き出したクリップを使うときれいです。「全部の動画を1枚に」は画面の大きさがそろった動画どうしで使えます。長い範囲を合成すると星も日周運動で線になります。</div>
+<p class="muted">流星ごとに自動で作るなら、書き出し欄の「静止画 (切り出した範囲の全フレームを比較明合成)」も使えます。</p>
+</section>
+
 <!-- 10 -->
 <section id="resume">
 <h2>中断と再開</h2>
@@ -365,8 +380,10 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><th>ファイル</th><th>内容</th></tr>
 <tr><td><code>C0085_meteor001.mp4</code></td><td>動画クリップ(流星の前後)</td></tr>
 <tr><td><code>C0085_meteor001.tif</code>(.png/.jpg)</td><td>静止画(比較明合成)</td></tr>
+<tr><td><code>C0085_meteor001_full.tif</code>(.png/.jpg)</td><td>静止画(切り出した範囲の全フレームを比較明合成)</td></tr>
 <tr><td><code>C0085_meteor001_combined.mp4</code></td><td>静止画 → 動画 のまとめ動画</td></tr>
 <tr><td><code>C0085_all_meteors.mp4</code></td><td>全流星を結合した動画</td></tr>
+<tr><td><code>C0085_meteor001_lighten.tif</code> など</td><td>「動画フレーム比較明合成」タブで作った静止画(保存先フォルダに作られます)</td></tr>
 <tr><td><code>C0085_selected.mp4</code> など</td><td>チェックした流星だけを結合した動画(名前は指定したもの)</td></tr>
 <tr><td><code>C0085_events.json</code></td><td>検出結果(流星の時刻・位置・除外された候補・時計補正値)。「検出結果を開く」で読み込めます</td></tr>
 <tr><td><code>C0085_detect_progress.json</code></td><td>検出の途中経過(中断したときだけ。完了すると消えます)</td></tr>
@@ -434,6 +451,7 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 <tr><td><code>--no-timestamp</code></td><td>撮影時刻を表示しない</td><td>extract, run, batch</td></tr>
 <tr><td><code>--format</code> / <code>--pre</code> / <code>--post</code></td><td>静止画の形式 / 前後の余白(秒)</td><td>extract, batch(run は TIFF・前後1秒で固定)</td></tr>
 <tr><td><code>--no-clip</code> / <code>--no-still</code></td><td>クリップ / 静止画を書き出さない</td><td>batch(extract は <code>--no-still</code>)</td></tr>
+<tr><td><code>--full-still</code></td><td>切り出した範囲の全フレームを比較明合成した静止画も作る</td><td>extract, run, batch</td></tr>
 <tr><td><code>--combined</code> + <code>--still-sec</code></td><td>まとめ動画と、その静止画の表示時間</td><td>extract, run, batch</td></tr>
 <tr><td><code>--box</code></td><td>枠を付ける。<code>--box-shape ellipse|rect</code>、<code>--box-color "#FFD200"</code>、<code>--box-opacity 0.8</code>、<code>--box-width 0</code>(自動)、<code>--box-on-still</code></td><td>extract, run, batch</td></tr>
 <tr><td><code>--digest</code></td><td>全流星を1本の動画に</td><td>extract, run, batch</td></tr>

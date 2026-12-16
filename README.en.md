@@ -4,7 +4,7 @@ English | [日本語](README.md)
 
 Finds meteors in night-sky videos and
 - **cuts out video clips** of the meteors
-- **makes still images** from the frames (lighten composite / mean / median / single frame, 16-bit TIFF supported)
+- **makes still images** from the frames (lighten composite, 16-bit TIFF supported; the `meteor still` command also offers mean / median / single frame)
 
 Python + OpenCV, with a desktop app (PySide6) and a command line.
 
@@ -51,6 +51,8 @@ use the same language (or set `METEOR_LANG=en` / `METEOR_LANG=ja`).
 5. **Export** — choose the output folder, clips/stills, **recording time display on/off**, format and time before/after.
    Files go to "output folder / date_filename" (default output folder `~/Movies/MeteorDetector`).
    The detection results (JSON) are saved too, so you can continue later with "Open Detection Results"
+   - "Still image (lighten composite of all frames in the clip)": lighten-composites every frame in the same range as the clip
+     (time before and after, including any train extension) (`_meteorNNN_full.tif` etc.). The meteor train shows too (command: `--full-still`)
    - "Export everything after detection without review" exports automatically when detection finishes
    - "Still image → video in one file": shows the lighten-composite still for some seconds (default 1), then the meteor clip
      (`_meteorNNN_combined.mp4`). Audio is delayed to match
@@ -114,6 +116,9 @@ uv run meteor join a.mp4 b.mp4 c.mp4 --sort-time -o joined.mp4   # join any vide
 In the app, the "Join Videos" tab at the top right adds and reorders any videos (meteors from other videos or nights too)
 and joins them into one. Videos exported with the same settings are joined without re-encoding; mixed formats are
 converted to match first.
+
+The "Lighten Composite" tab at the top right makes still images that lighten-composite every frame of the chosen videos
+(a range can be given), one image per video or all videos in one image (`<video>_lighten.tif` etc.; existing files get `_2` etc.).
 
 Main detection parameters: `--sigma` (sensitivity; lower is more sensitive), `--min-line` (minimum segment length),
 `--min-extent` (minimum length of the whole meteor; both for a 35mm lens, about 14 / 34 for 20mm — the app's

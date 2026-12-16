@@ -123,6 +123,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
     <li><a href="#clock">Recording time and clock correction</a></li>
     <li><a href="#batch">Batch processing (SD card)</a></li>
     <li><a href="#join">Joining any videos</a></li>
+    <li><a href="#stack">Lighten composite of video frames</a></li>
     <li><a href="#resume">Stopping and resuming</a></li>
     <li><a href="#speed">Speed settings</a></li>
     <li><a href="#files">Output files</a></li>
@@ -249,7 +250,8 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><th>Setting</th><th>Description</th></tr>
 <tr><td>Output folder</td><td>Where files go. A <code>date_filename</code> folder (e.g. <code>20261212_C0085</code>) is made for each video. Default <code>~/Movies/MeteorDetector</code>. "Open" shows it in Finder. The camera folders of an SD card (PRIVATE, DCIM, etc.) cannot be used</td></tr>
 <tr><td>Video clips (.mp4)</td><td>Clips around each meteor</td></tr>
-<tr><td>Still images (lighten composite)</td><td>The meteor frames lighten-composited over the background just before (noise reduced)</td></tr>
+<tr><td>Still image (lighten composite of the meteor frames)</td><td>The meteor frames lighten-composited over the background just before (noise reduced)</td></tr>
+<tr><td>Still image (lighten composite of all frames in the clip)</td><td>Every frame in the same range as the video clip (time before and after, including any extension for a meteor train) lighten-composited into one image (<code>_full.tif</code> etc.). The meteor train shows too. Over a long range the stars become short lines from the sky's rotation. The recording time is the time the meteor appeared; the highlight is drawn when "Also on still image files" is on</td></tr>
 <tr><td>Still image → video in one file</td><td>Shows the still for "Still image duration" (default 1 second), then the clip (<code>_combined.mp4</code>). The audio is delayed to match</td></tr>
 <tr><td>Circle meteors on the still</td><td>Circles the meteor with an ellipse/rectangle on the still of the combined video. <a href="#box">Details</a></td></tr>
 <tr><td>Join all meteors into one video</td><td>Joins the exported videos (combined videos if any) in time order (<code>_all_meteors.mp4</code>)</td></tr>
@@ -317,6 +319,19 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <p>Videos exported by this app with the same settings are joined right away without re-encoding. If sizes, frame rates or audio differ, they are converted to the largest frame size and the most common frame rate first (this takes time; silent audio is added to videos without audio). If the destination exists you are asked, and when overwriting, the previous file goes to the Trash (or the "Previous versions" folder on drives without a Trash).</p>
 </section>
 
+<section id="stack">
+<h2>Lighten composite of video frames</h2>
+<p>The <b>"Lighten Composite" tab</b> at the top right makes still images by lighten-compositing every frame of the videos you choose. Use it for a single image that includes a meteor train, or one photo with several meteors.</p>
+<ol class="steps">
+  <li>Choose videos with "Add Videos…" or drop them from Finder onto the list. "Add checked meteors" adds the exported clips of the meteors checked in the results of the open video</li>
+  <li>If needed, set "Range" (from–to seconds in each video; empty = all), "Output" (<b>One image per video</b> / <b>All videos in one image</b>), "Format" (TIFF 16-bit, PNG, JPEG) and "Save to folder" (empty = the folder of the first video)</li>
+  <li>Press "Lighten Composite". You can "Stop" at any time</li>
+</ol>
+<p>Files are named <code>&lt;video&gt;_lighten.tif</code> (for all videos in one image, <code>&lt;first video&gt;_and_N_more_lighten.tif</code>). Existing files are never overwritten; <code>_2</code> etc. is added instead.</p>
+<div class="note"><b>For clean results</b>In clips exported with the recording time, the time text overlaps too. Use clips exported with "Show recording time" off. "All videos in one image" works for videos of the same frame size. Over a long range the stars become lines from the sky's rotation.</div>
+<p class="muted">To make one automatically for each meteor, you can also use "Still image (lighten composite of all frames in the clip)" in the export section.</p>
+</section>
+
 <section id="resume">
 <h2>Stopping and resuming</h2>
 <table>
@@ -353,8 +368,10 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><th>File</th><th>Contents</th></tr>
 <tr><td><code>C0085_meteor001.mp4</code></td><td>Video clip (around the meteor)</td></tr>
 <tr><td><code>C0085_meteor001.tif</code> (.png/.jpg)</td><td>Still image (lighten composite)</td></tr>
+<tr><td><code>C0085_meteor001_full.tif</code> (.png/.jpg)</td><td>Still image (lighten composite of all frames in the clip)</td></tr>
 <tr><td><code>C0085_meteor001_combined.mp4</code></td><td>Still → video combined video</td></tr>
 <tr><td><code>C0085_all_meteors.mp4</code></td><td>All meteors joined into one video</td></tr>
+<tr><td><code>C0085_meteor001_lighten.tif</code> etc.</td><td>Still images made in the "Lighten Composite" tab (in the folder you choose)</td></tr>
 <tr><td><code>C0085_selected.mp4</code> etc.</td><td>Only the checked meteors joined (with the name you chose)</td></tr>
 <tr><td><code>C0085_events.json</code></td><td>Detection results (meteor times and positions, rejected candidates, clock correction). Load it with "Open Detection Results"</td></tr>
 <tr><td><code>C0085_detect_progress.json</code></td><td>Detection progress (only when stopped; removed when finished)</td></tr>
@@ -422,6 +439,7 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 <tr><td><code>--no-timestamp</code></td><td>Do not show the recording time</td><td>extract, run, batch</td></tr>
 <tr><td><code>--format</code> / <code>--pre</code> / <code>--post</code></td><td>Still image format / time before and after (s)</td><td>extract, batch (run uses TIFF and 1 s)</td></tr>
 <tr><td><code>--no-clip</code> / <code>--no-still</code></td><td>Do not export clips / stills</td><td>batch (extract: <code>--no-still</code>)</td></tr>
+<tr><td><code>--full-still</code></td><td>Also make a still image that lighten-composites all frames of the clip</td><td>extract, run, batch</td></tr>
 <tr><td><code>--combined</code> + <code>--still-sec</code></td><td>Combined videos and how long their still is shown</td><td>extract, run, batch</td></tr>
 <tr><td><code>--box</code></td><td>Add a highlight. <code>--box-shape ellipse|rect</code>, <code>--box-color "#FFD200"</code>, <code>--box-opacity 0.8</code>, <code>--box-width 0</code> (automatic), <code>--box-on-still</code></td><td>extract, run, batch</td></tr>
 <tr><td><code>--digest</code></td><td>All meteors in one video</td><td>extract, run, batch</td></tr>
