@@ -123,7 +123,8 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
     <li><a href="#clock">Recording time and clock correction</a></li>
     <li><a href="#batch">Batch processing (SD card)</a></li>
     <li><a href="#join">Joining any videos</a></li>
-    <li><a href="#stack">Lighten composite of video frames</a></li>
+    <li><a href="#stack">Frame composite</a></li>
+    <li><a href="#frames">Extracting frames</a></li>
     <li><a href="#resume">Stopping and resuming</a></li>
     <li><a href="#speed">Speed settings</a></li>
     <li><a href="#files">Output files</a></li>
@@ -320,16 +321,37 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 </section>
 
 <section id="stack">
-<h2>Lighten composite of video frames</h2>
-<p>The <b>"Lighten Composite" tab</b> at the top right makes still images by lighten-compositing every frame of the videos you choose. Use it for a single image that includes a meteor train, or one photo with several meteors.</p>
+<h2>Frame composite</h2>
+<p>The <b>"Frame Composite" tab</b> at the top right makes still images by compositing every frame of the videos you choose.</p>
+<table>
+<tr><th>Method</th><th>Good for</th></tr>
+<tr><td>Lighten (keep the brightest)</td><td>One image including a meteor train, or one photo with several meteors</td></tr>
+<tr><td>Mean</td><td>A low-noise starry sky (background). Brief flashes such as meteors almost disappear</td></tr>
+<tr><td>Median</td><td>A low-noise starry sky (background). Brief flashes and aircraft lights disappear. With many frames, 100 evenly spaced frames are used</td></tr>
+</table>
 <ol class="steps">
   <li>Choose videos with "Add Videos…" or drop them from Finder onto the list. "Add checked meteors" adds the exported clips of the meteors checked in the results of the open video</li>
-  <li>If needed, set "Range" (from–to seconds in each video; empty = all), "Output" (<b>One image per video</b> / <b>All videos in one image</b>), "Format" (TIFF 16-bit, PNG, JPEG) and "Save to folder" (empty = the folder of the first video)</li>
-  <li>Press "Lighten Composite". You can "Stop" at any time</li>
+  <li>If needed, set "Range" (from–to seconds in each video; empty = all), "Method", "Output" (<b>One image per video</b> / <b>All videos in one image</b>), "Format" (TIFF 16-bit, PNG, JPEG) and "Save to folder" (empty = the folder of the first video)</li>
+  <li>Press "Composite". You can "Stop" at any time</li>
 </ol>
-<p>Files are named <code>&lt;video&gt;_lighten.tif</code> (for all videos in one image, <code>&lt;first video&gt;_and_N_more_lighten.tif</code>). Existing files are never overwritten; <code>_2</code> etc. is added instead.</p>
-<div class="note"><b>For clean results</b>In clips exported with the recording time, the time text overlaps too. Use clips exported with "Show recording time" off. "All videos in one image" works for videos of the same frame size. Over a long range the stars become lines from the sky's rotation.</div>
+<p>Files are named <code>&lt;video&gt;_lighten.tif</code> (<code>_mean</code> for mean, <code>_median</code> for median; for all videos in one image, <code>&lt;first video&gt;_and_N_more_lighten.tif</code> etc.). Existing files are never overwritten; <code>_2</code> etc. is added instead.</p>
+<div class="note"><b>For clean results</b>In clips exported with the recording time, the time text overlaps too. Use clips exported with "Show recording time" off. "All videos in one image" works for videos of the same frame size. Over a long range the stars become lines from the sky's rotation (blurred with mean and median).</div>
 <p class="muted">To make one automatically for each meteor, you can also use "Still image (lighten composite of all frames in the clip)" in the export section.</p>
+</section>
+
+<section id="frames">
+<h2>Extracting frames</h2>
+<p>The <b>"Extract Frames" tab</b> at the top right saves frames of videos as individual still images.</p>
+<ol class="steps">
+  <li>Add videos ("Add Videos…", drag and drop, or "Add checked meteors")</li>
+  <li>Choose "How"
+    <ul>
+      <li><b>At a regular interval</b> … takes one frame every "Every" frames within "Range" (empty = all). 1 = every frame; 24 in a 24p video = about every second</li>
+      <li><b>At given times</b> … takes the frames at the times listed in "Times", such as <code>0:05, 0:07.5, 1:02:03</code> (from the start of each video)</li>
+    </ul></li>
+  <li>Set "Format" and "Save to folder" (empty = a "&lt;video&gt;_frames" folder next to the video) and press "Extract"</li>
+</ol>
+<p>Files are named <code>&lt;video&gt;_f000123.tif</code> (the number is the frame number). Existing files are never overwritten; <code>_2</code> etc. is added instead. You are asked to confirm when more than 500 images will be made.</p>
 </section>
 
 <section id="resume">
@@ -371,7 +393,8 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><td><code>C0085_meteor001_full.tif</code> (.png/.jpg)</td><td>Still image (lighten composite of all frames in the clip)</td></tr>
 <tr><td><code>C0085_meteor001_combined.mp4</code></td><td>Still → video combined video</td></tr>
 <tr><td><code>C0085_all_meteors.mp4</code></td><td>All meteors joined into one video</td></tr>
-<tr><td><code>C0085_meteor001_lighten.tif</code> etc.</td><td>Still images made in the "Lighten Composite" tab (in the folder you choose)</td></tr>
+<tr><td><code>C0085_meteor001_lighten.tif</code> etc.</td><td>Still images made in the "Frame Composite" tab (in the folder you choose)</td></tr>
+<tr><td><code>C0085_meteor001_f000123.tif</code> etc.</td><td>Frames saved in the "Extract Frames" tab</td></tr>
 <tr><td><code>C0085_selected.mp4</code> etc.</td><td>Only the checked meteors joined (with the name you chose)</td></tr>
 <tr><td><code>C0085_events.json</code></td><td>Detection results (meteor times and positions, rejected candidates, clock correction). Load it with "Open Detection Results"</td></tr>
 <tr><td><code>C0085_detect_progress.json</code></td><td>Detection progress (only when stopped; removed when finished)</td></tr>

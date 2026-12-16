@@ -762,3 +762,54 @@ def test_stack_videos(tmp_path):
     with pytest.raises(ValueError):
         stack_videos([a], out, start_sec=5.0)                               # 範囲にフレームが無い
     assert not list(out.glob("*.part.*"))
+
+
+def test_stack_modes_and_extract_frames(tmp_path, monkeypatch):
+    """平均・中央値の合成(中央値は枚数を間引く・大きいときはディスクに置く)と、フレームの取り出し。"""
+    import tifffile
+
+    from meteor_detector import still
+    from meteor_detector.still import extract_frames, parse_times, stack_videos
+
+    v = tmp_path / "m.avi"
+    w, h = 160, 90
+    vw = cv2.VideoWriter(str(v), cv2.VideoWriter_fourcc(*"MJPG"), 10, (w, h))
+    for i in range(30):
+        f = np.full((h, w, 3), 100, np.uint8)
+        if i == 5:  # 一瞬の光: 比較明には残り、中央値では消える
+            cv2.circle(f, (40, 40), 6, (250, 250, 250), -1)
+        vw.write(f)
+    vw.release()
+    out = tmp_path / "out"
+    (mx,) = stack_videos([v], out, "tif", mode="max")
+    (mean,) = stack_videos([v], out, "tif", mode="mean")
+    monkeypatch.setattr(still, "MEDIAN_MAX_FRAMES", 7)          # 間引き
+    (med,) = stack_videos([v], out, "tif", mode="median")
+    assert [p.name for p in (mx, mean, med)] == ["m_lighten.tif", "m_mean.tif", "m_median.tif"]
+    a, b, c = (tifffile.imread(p)[40, 40].astype(int) for p in (mx, mean, med))
+    bg = tifffile.imread(med)[80, 150].astype(int)
+    assert a.min() > 60000                           # 比較明: 光が残る
+    assert bg.min() < b.min() < a.min()              # 平均: 少しだけ明るい
+    assert abs(int(c.max()) - int(bg.max())) < 2000  # 中央値: 光は消える
+    # 大きいときはディスク(一時ファイル)を使い、終われば消える
+    monkeypatch.setattr(still, "MEDIAN_RAM_LIMIT", 0)
+    st = still._Stacker("median", 3, tmp_path)
+    for val in (0, 255, 200):
+        st.add(np.full((2, 2, 3), val, np.uint8), "x")
+    assert len(list(tmp_path.glob("*.median.part"))) == 1
+    assert abs(float(st.result().max()) - 200 / 255) < 1e-6
+    assert not list(tmp_path.glob("*.median*"))
+
+    assert parse_times("0:05, 1:02:03 7.5、0:01") == [5.0, 3723.0, 7.5, 1.0]
+    with pytest.raises(ValueError):
+        parse_times("abc")
+    files = extract_frames([v], None, "png", every=10)
+    assert [p.name for p in files] == ["m_f000000.png", "m_f000010.png", "m_f000020.png"]
+    assert files[0].parent == tmp_path / "m_frames"
+    files = extract_frames([v], out, "tif", times=[0.5, 99])    # 動画の外の時刻は飛ばす
+    assert [p.name for p in files] == ["m_f000005.tif"]
+    assert tifffile.imread(files[0])[40, 40].min() > 60000
+    files = extract_frames([v], out, "tif", times=[0.5])        # 同じ名前は上書きしない
+    assert files[0].name == "m_f000005_2.tif"
+    files = extract_frames([v], out, "png", start_sec=1.0, end_sec=2.0, every=48)
+    assert [p.name for p in files] == ["m_f000010.png"]

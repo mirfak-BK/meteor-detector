@@ -407,18 +407,18 @@ class JoinWorker(QObject):
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
-class StackWorker(QObject):
-    """選んだ動画の全フレームを比較明合成して静止画を保存する。"""
+class TaskWorker(QObject):
+    """fn(..., progress=, cancel=) を別スレッドで実行する(動画フレーム合成・フレーム静止画抽出)。"""
 
     progress = Signal(int, int, str)
-    finished = Signal(object)  # 保存したファイルのリスト
+    finished = Signal(object)  # fn の戻り値(保存したファイルのリスト)
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, files: list[Path], outdir: Path, fmt: str, together: bool,
-                 start_sec: float | None, end_sec: float | None):
+    def __init__(self, fn, **kwargs):
         super().__init__()
-        self.args = (files, outdir, fmt, together, start_sec, end_sec)
+        self.fn = fn
+        self.kwargs = kwargs
         self._cancel = False
 
     def cancel(self) -> None:
@@ -426,12 +426,8 @@ class StackWorker(QObject):
 
     @Slot()
     def run(self) -> None:
-        from .still import stack_videos
-
-        files, outdir, fmt, together, t0, t1 = self.args
         try:
-            out = stack_videos(files, outdir, fmt, together, t0, t1,
-                               progress=self.progress.emit, cancel=lambda: self._cancel)
+            out = self.fn(**self.kwargs, progress=self.progress.emit, cancel=lambda: self._cancel)
             self.finished.emit(out)
         except InterruptedError:
             self.cancelled.emit()
@@ -646,7 +642,8 @@ class MainWindow(QMainWindow):
         self._thumb_worker: ThumbWorker | None = None
         self._batch_worker: BatchWorker | None = None
         self._join_worker: JoinWorker | None = None
-        self._stack_worker: StackWorker | None = None
+        self._stack_worker: TaskWorker | None = None
+        self._frames_worker: TaskWorker | None = None
         self._redo_ids: set[int] = set()  # まとめた・元に戻したため、必ず作り直す番号
         self._wheel_guard = WheelGuard(self)
         QApplication.instance().installEventFilter(self._wheel_guard)
@@ -1073,7 +1070,8 @@ class MainWindow(QMainWindow):
         self.tabs_top.addTab(top, T("検出結果"))
         self.tabs_top.addTab(self._batch_group, T("一括処理"))
         self.tabs_top.addTab(self._build_join_tab(), T("動画結合"))
-        self.tabs_top.addTab(self._build_stack_tab(), T("動画フレーム比較明合成"))
+        self.tabs_top.addTab(self._build_stack_tab(), T("動画フレーム合成"))
+        self.tabs_top.addTab(self._build_frames_tab(), T("フレーム静止画抽出"))
         split.addWidget(self.tabs_top)
 
         self.tabs = QTabWidget()
@@ -1349,7 +1347,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         self._save_settings()
         for w in (self._detect_worker, self._thumb_worker, self._export_worker,
-                  self._batch_worker, self._join_worker, self._stack_worker):
+                  self._batch_worker, self._join_worker, self._stack_worker,
+                  self._frames_worker):
             if w is not None:
                 w.cancel()
         for th, _ in list(self._threads):
@@ -2531,11 +2530,12 @@ class MainWindow(QMainWindow):
         self.lbl_join.setText(text)
         self._update_enabled()
 
-    # ---------- 動画フレーム比較明合成
+    # ---------- 動画フレーム合成
     def _build_stack_tab(self) -> QWidget:
         g = QWidget()
         v = QVBoxLayout(g)
-        note = QLabel(T("選んだ動画の全フレーム(範囲を指定すればその部分)を比較明合成して、静止画を作ります。"
+        note = QLabel(T("選んだ動画の全フレーム(範囲を指定すればその部分)を合成して、静止画を作ります。"
+                      "比較明は流星や流星痕を写し込み、平均・中央値はノイズの少ない星空(背景)になります。"
                       "動画ごとに1枚、または全部の動画を1枚にできます。Finder から動画をドロップして追加できます。"
                       "撮影時刻を入れて書き出した動画では、時刻の文字も重なって写ります"
                       "(時刻なしで書き出した動画を使うときれいです)。"))
@@ -2572,6 +2572,18 @@ class MainWindow(QMainWindow):
         hr.addWidget(QLabel("〜"))
         hr.addWidget(self.ed_stack_end)
         f.addRow(T("範囲 (各動画の)"), hr)
+        self.cb_stack_method = QComboBox()
+        for code, label in [("max", T("比較明 (明るいところを残す)")), ("mean", T("平均")),
+                            ("median", T("中央値"))]:
+            self.cb_stack_method.addItem(label, code)
+        self.cb_stack_method.setToolTip(
+            T("平均・中央値はノイズが減りますが、流星のような一瞬の光は消えます。"
+              "中央値は多いときは等間隔に選んだ 100 フレームで計算します"))
+        i = self.cb_stack_method.findData(str(self.settings.value("stack_method", "max")))
+        self.cb_stack_method.setCurrentIndex(max(0, i))
+        self.cb_stack_method.currentIndexChanged.connect(
+            lambda _: self.settings.setValue("stack_method", self.cb_stack_method.currentData()))
+        f.addRow(T("合成方法"), self.cb_stack_method)
         self.cb_stack_mode = QComboBox()
         self.cb_stack_mode.addItems([T("動画ごとに1枚"), T("全部の動画を1枚に")])
         self.cb_stack_mode.setToolTip(T("「全部の動画を1枚に」は、画面の大きさがそろった動画どうしで使えます"))
@@ -2594,7 +2606,7 @@ class MainWindow(QMainWindow):
         f.addRow(T("保存先フォルダ"), hr)
         v.addLayout(f)
         h = QHBoxLayout()
-        self.btn_stack = QPushButton(T("比較明合成"))
+        self.btn_stack = QPushButton(T("合成"))
         self.btn_stack.clicked.connect(self.start_stack)
         self.btn_stack_cancel = QPushButton(T("中止"))
         self.btn_stack_cancel.clicked.connect(
@@ -2611,48 +2623,19 @@ class MainWindow(QMainWindow):
         return g
 
     def _stack_add(self, files: list[Path]) -> None:
-        have = set(self.list_stack.paths())
-        for f in files:
-            f = Path(f)
-            if f in have or not f.is_file():
-                continue
-            have.add(f)
-            it = QListWidgetItem(f"{f.name}   ({f.parent.name})")
-            it.setData(Qt.ItemDataRole.UserRole, str(f))
-            it.setToolTip(str(f))
-            self.list_stack.addItem(it)
-        if files:
-            self.settings.setValue("stack_dir", str(Path(files[-1]).parent))
-        self._update_enabled()
+        self._list_add(self.list_stack, files)
 
     def _stack_add_dialog(self) -> None:
-        start = str(self.settings.value("stack_dir", "")
-                    or (self._video_outdir() if self.info else self._outbase()))
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, T("比較明合成する動画を選ぶ"), start,
-            T("動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)"))
-        self._stack_add([Path(p) for p in paths])
+        self._stack_add(self._pick_videos(T("合成する動画を選ぶ")))
 
     def _stack_add_checked(self) -> None:
-        if self.info is None:
-            return
-        files, missing = self._checked_clips(combined=False)
-        self._stack_add(files)
-        if missing:
-            QMessageBox.information(
-                self, APP_NAME, T("まだ書き出していない流星が {0} 件あります。先に「チェックした流星を書き出す」で書き出してから追加してください。").format(len(missing)))
+        self._add_checked_to(self.list_stack)
 
     def _stack_remove(self) -> None:
-        for it in self.list_stack.selectedItems():
-            self.list_stack.takeItem(self.list_stack.row(it))
-        self._update_enabled()
+        self._list_remove(self.list_stack)
 
     def _stack_choose_out(self) -> None:
-        start = self.ed_stack_out.text() or str(self.settings.value("stack_dir", "")
-                                                or self._outbase())
-        d = QFileDialog.getExistingDirectory(self, T("静止画の保存先フォルダ"), start)
-        if d:
-            self.ed_stack_out.setText(d)
+        self._choose_dir_into(self.ed_stack_out)
 
     def start_stack(self) -> None:
         files = self.list_stack.paths()
@@ -2669,20 +2652,15 @@ class MainWindow(QMainWindow):
             return
         text = self.ed_stack_out.text().strip()
         outdir = Path(text).expanduser() if text else files[0].parent
-        if is_camera_card_path(outdir):
-            QMessageBox.warning(self, APP_NAME, T("SDカードのカメラ用フォルダには保存できません。保存先フォルダを指定してください"))
-            return
-        try:
-            outdir.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            QMessageBox.warning(self, APP_NAME, T("保存先フォルダを作れません:\n{0}").format(e))
-            return
-        if not os.access(outdir, os.W_OK):
-            QMessageBox.warning(self, APP_NAME, T("このフォルダには保存できません。保存先フォルダを指定してください:\n{0}").format(outdir))
+        if not self._check_out_dir(outdir):
             return
         self.settings.setValue("stack_out", text)
-        w = StackWorker(files, outdir, FORMATS[self.cb_stack_fmt.currentText()],
-                        self.cb_stack_mode.currentIndex() == 1, t0, t1)
+        from .still import stack_videos
+
+        w = TaskWorker(stack_videos, files=files, outdir=outdir,
+                       fmt=FORMATS[self.cb_stack_fmt.currentText()],
+                       together=self.cb_stack_mode.currentIndex() == 1, start_sec=t0, end_sec=t1,
+                       mode=self.cb_stack_method.currentData())
         w.progress.connect(self._stack_progress)
         w.finished.connect(self._stack_done)
         w.failed.connect(self._stack_failed)
@@ -2707,7 +2685,7 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def _stack_failed(self, msg: str) -> None:
         self._stack_end(T("エラー"))
-        QMessageBox.warning(self, APP_NAME, T("比較明合成できませんでした:\n{0}").format(msg))
+        QMessageBox.warning(self, APP_NAME, T("合成できませんでした:\n{0}").format(msg))
 
     @Slot()
     def _stack_cancelled(self) -> None:
@@ -2718,6 +2696,247 @@ class MainWindow(QMainWindow):
         self.pb_stack.setRange(0, 1)
         self.pb_stack.setValue(1 if ok else 0)
         self.lbl_stack.setText(text)
+        self._update_enabled()
+
+    # ---------- フレーム静止画抽出
+    def _build_frames_tab(self) -> QWidget:
+        g = QWidget()
+        v = QVBoxLayout(g)
+        note = QLabel(T("選んだ動画のフレームを、そのまま1枚ずつ静止画として保存します。"
+                      "一定の間隔で(1 フレームごとなら全フレーム)、または時刻を指定して取り出せます。"
+                      "Finder から動画をドロップして追加できます。"))
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#aaa;")
+        v.addWidget(note)
+        self.list_frames = JoinList()
+        self.list_frames.files_dropped.connect(self._frames_add)
+        self.list_frames.model().rowsInserted.connect(lambda *_: self._update_enabled())
+        self.list_frames.model().rowsRemoved.connect(lambda *_: self._update_enabled())
+        v.addWidget(self.list_frames, 1)
+        h = QHBoxLayout()
+        b = QPushButton(T("動画を追加…"))
+        b.clicked.connect(self._frames_add_dialog)
+        h.addWidget(b)
+        self.btn_frames_checked = QPushButton(T("チェックした流星を追加"))
+        self.btn_frames_checked.setToolTip(T("検出結果でチェックした流星の、書き出し済みの動画クリップを追加します"))
+        self.btn_frames_checked.clicked.connect(self._frames_add_checked)
+        h.addWidget(self.btn_frames_checked)
+        for text, slot in [(T("外す"), lambda: self._list_remove(self.list_frames)),
+                           (T("クリア"), lambda: (self.list_frames.clear(), self._update_enabled()))]:
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            h.addWidget(b)
+        h.addStretch(1)
+        v.addLayout(h)
+        f = QFormLayout()
+        self.cb_frames_how = QComboBox()
+        self.cb_frames_how.addItems([T("一定の間隔で"), T("時刻を指定")])
+        self.cb_frames_how.setCurrentIndex(int(self.settings.value("frames_how", 0) or 0))
+        self.cb_frames_how.currentIndexChanged.connect(
+            lambda i: (self.settings.setValue("frames_how", i), self._update_enabled()))
+        f.addRow(T("取り出し方"), self.cb_frames_how)
+        hr = QHBoxLayout()
+        self.ed_frames_start = QLineEdit()
+        self.ed_frames_start.setPlaceholderText(T("先頭から (例 0:05)"))
+        self.ed_frames_end = QLineEdit()
+        self.ed_frames_end.setPlaceholderText(T("最後まで (例 0:20)"))
+        hr.addWidget(self.ed_frames_start)
+        hr.addWidget(QLabel("〜"))
+        hr.addWidget(self.ed_frames_end)
+        f.addRow(T("範囲 (各動画の)"), hr)
+        self.sp_frames_every = QSpinBox()
+        self.sp_frames_every.setRange(1, 1_000_000)
+        self.sp_frames_every.setValue(int(self.settings.value("frames_every", 1) or 1))
+        self.sp_frames_every.setSuffix(T(" フレームごと"))
+        self.sp_frames_every.setToolTip(T("1 なら範囲内の全フレーム。24p の動画で 24 なら約1秒ごと"))
+        self.sp_frames_every.valueChanged.connect(lambda n: self.settings.setValue("frames_every", n))
+        f.addRow(T("間隔"), self.sp_frames_every)
+        self.ed_frames_times = QLineEdit(str(self.settings.value("frames_times", "")))
+        self.ed_frames_times.setPlaceholderText(T("例 0:05, 0:07.5, 1:02:03 (各動画の先頭からの時刻)"))
+        f.addRow(T("時刻"), self.ed_frames_times)
+        self.cb_frames_fmt = QComboBox()
+        self.cb_frames_fmt.addItems(FORMATS)
+        self.cb_frames_fmt.setCurrentText(str(self.settings.value("frames_fmt", next(iter(FORMATS)))))
+        self.cb_frames_fmt.currentTextChanged.connect(lambda t: self.settings.setValue("frames_fmt", t))
+        f.addRow(T("形式"), self.cb_frames_fmt)
+        hr = QHBoxLayout()
+        self.ed_frames_out = QLineEdit(str(self.settings.value("frames_out", "")))
+        self.ed_frames_out.setPlaceholderText(T("空欄なら動画と同じフォルダの「<動画名>_frames」"))
+        hr.addWidget(self.ed_frames_out, 1)
+        b = QPushButton(T("参照…"))
+        b.clicked.connect(lambda: self._choose_dir_into(self.ed_frames_out))
+        hr.addWidget(b)
+        f.addRow(T("保存先フォルダ"), hr)
+        v.addLayout(f)
+        h = QHBoxLayout()
+        self.btn_frames = QPushButton(T("取り出す"))
+        self.btn_frames.clicked.connect(self.start_frames)
+        self.btn_frames_cancel = QPushButton(T("中止"))
+        self.btn_frames_cancel.clicked.connect(
+            lambda: self._frames_worker and self._frames_worker.cancel())
+        h.addWidget(self.btn_frames, 3)
+        h.addWidget(self.btn_frames_cancel, 1)
+        v.addLayout(h)
+        self.pb_frames = QProgressBar()
+        self.lbl_frames = QLabel("")
+        self.lbl_frames.setWordWrap(True)
+        self.lbl_frames.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        v.addWidget(self.pb_frames)
+        v.addWidget(self.lbl_frames)
+        return g
+
+    def _list_add(self, lst: JoinList, files: list[Path]) -> None:
+        have = set(lst.paths())
+        for f in files:
+            f = Path(f)
+            if f in have or not f.is_file():
+                continue
+            have.add(f)
+            it = QListWidgetItem(f"{f.name}   ({f.parent.name})")
+            it.setData(Qt.ItemDataRole.UserRole, str(f))
+            it.setToolTip(str(f))
+            lst.addItem(it)
+        if files:
+            self.settings.setValue("stack_dir", str(Path(files[-1]).parent))
+        self._update_enabled()
+
+    def _list_remove(self, lst: JoinList) -> None:
+        for it in lst.selectedItems():
+            lst.takeItem(lst.row(it))
+        self._update_enabled()
+
+    def _pick_videos(self, title: str) -> list[Path]:
+        start = str(self.settings.value("stack_dir", "")
+                    or (self._video_outdir() if self.info else self._outbase()))
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, title, start, T("動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)"))
+        return [Path(p) for p in paths]
+
+    def _add_checked_to(self, lst: JoinList) -> None:
+        if self.info is None:
+            return
+        files, missing = self._checked_clips(combined=False)
+        self._list_add(lst, files)
+        if missing:
+            QMessageBox.information(
+                self, APP_NAME, T("まだ書き出していない流星が {0} 件あります。先に「チェックした流星を書き出す」で書き出してから追加してください。").format(len(missing)))
+
+    def _choose_dir_into(self, ed: QLineEdit) -> None:
+        start = ed.text() or str(self.settings.value("stack_dir", "") or self._outbase())
+        d = QFileDialog.getExistingDirectory(self, T("静止画の保存先フォルダ"), start)
+        if d:
+            ed.setText(d)
+
+    def _check_out_dir(self, outdir: Path) -> bool:
+        """保存先に使えるか確かめ、だめならメッセージを出して False。"""
+        if is_camera_card_path(outdir):
+            QMessageBox.warning(self, APP_NAME, T("SDカードのカメラ用フォルダには保存できません。保存先フォルダを指定してください"))
+            return False
+        probe_dir = outdir
+        while not probe_dir.exists() and probe_dir.parent != probe_dir:
+            probe_dir = probe_dir.parent
+        if not os.access(probe_dir, os.W_OK):
+            QMessageBox.warning(self, APP_NAME, T("このフォルダには保存できません。保存先フォルダを指定してください:\n{0}").format(outdir))
+            return False
+        return True
+
+    def _frames_add(self, files: list[Path]) -> None:
+        self._list_add(self.list_frames, files)
+
+    def _frames_add_dialog(self) -> None:
+        self._frames_add(self._pick_videos(T("静止画を取り出す動画を選ぶ")))
+
+    def _frames_add_checked(self) -> None:
+        self._add_checked_to(self.list_frames)
+
+    def start_frames(self) -> None:
+        from .still import extract_frames, parse_times
+
+        files = self.list_frames.paths()
+        if not files:
+            return
+        times = None
+        t0 = t1 = None
+        every = self.sp_frames_every.value()
+        if self.cb_frames_how.currentIndex() == 1:
+            try:
+                times = parse_times(self.ed_frames_times.text())
+            except ValueError:
+                times = []
+            if not times:
+                QMessageBox.warning(self, APP_NAME, T("時刻は 0:05, 0:07.5 のように入れてください"))
+                return
+            self.settings.setValue("frames_times", self.ed_frames_times.text())
+        else:
+            try:
+                t0 = parse_pos(self.ed_frames_start.text())
+                t1 = parse_pos(self.ed_frames_end.text())
+            except ValueError:
+                QMessageBox.warning(self, APP_NAME, T("範囲は 0:05 や 12.5 のように入れてください"))
+                return
+            if t0 is not None and t1 is not None and t1 <= t0:
+                QMessageBox.warning(self, APP_NAME, T("範囲の終わりは始めより後にしてください"))
+                return
+            from .video import probe
+
+            try:
+                n = 0
+                for p in files:
+                    info = probe(p)
+                    a = round((t0 or 0) * info.fps)
+                    b = info.frame_count if t1 is None else min(info.frame_count, round(t1 * info.fps))
+                    n += max(0, (b - a + every - 1) // every)
+            except Exception:  # noqa: BLE001
+                n = 0
+            if n > 500 and QMessageBox.question(
+                    self, APP_NAME, T("{0} 枚の静止画を作ります。続けますか?").format(n)) \
+                    != QMessageBox.StandardButton.Yes:
+                return
+        text = self.ed_frames_out.text().strip()
+        outdir = Path(text).expanduser() if text else None
+        for d in ([outdir] if outdir else [p.parent for p in files]):
+            if not self._check_out_dir(d):
+                return
+        self.settings.setValue("frames_out", text)
+        w = TaskWorker(extract_frames, files=files, outdir=outdir,
+                       fmt=FORMATS[self.cb_frames_fmt.currentText()],
+                       start_sec=t0, end_sec=t1, every=every, times=times)
+        w.progress.connect(self._frames_progress)
+        w.finished.connect(self._frames_done)
+        w.failed.connect(self._frames_failed)
+        w.cancelled.connect(self._frames_cancelled)
+        self._frames_worker = w
+        self.pb_frames.setRange(0, 0)
+        self.lbl_frames.setText(T("準備しています…"))
+        self._run(w, w.finished, w.failed, w.cancelled)
+        self._update_enabled()
+
+    @Slot(int, int, str)
+    def _frames_progress(self, i: int, n: int, msg: str) -> None:
+        self.pb_frames.setRange(0, max(1, n))
+        self.pb_frames.setValue(i)
+        self.lbl_frames.setText(msg)
+
+    @Slot(object)
+    def _frames_done(self, files: list[Path]) -> None:
+        folders = sorted({str(f.parent) for f in files})
+        self._frames_end(T("{0} 枚の静止画を保存しました:").format(len(files)) + "\n"
+                         + "\n".join(folders), ok=True)
+
+    @Slot(str)
+    def _frames_failed(self, msg: str) -> None:
+        self._frames_end(T("エラー"))
+        QMessageBox.warning(self, APP_NAME, T("静止画を取り出せませんでした:\n{0}").format(msg))
+
+    @Slot()
+    def _frames_cancelled(self) -> None:
+        self._frames_end(T("中止しました。(それまでに保存した静止画は残っています)"))
+
+    def _frames_end(self, text: str, ok: bool = False) -> None:
+        self._frames_worker = None
+        self.pb_frames.setRange(0, 1)
+        self.pb_frames.setValue(1 if ok else 0)
+        self.lbl_frames.setText(text)
         self._update_enabled()
 
     def start_batch(self) -> None:
@@ -2896,6 +3115,14 @@ class MainWindow(QMainWindow):
         self.btn_stack.setEnabled(not busy_s and self.list_stack.count() >= 1)
         self.btn_stack_cancel.setEnabled(busy_s)
         self.btn_stack_checked.setEnabled(has_video and any(it.checked for it in self.items))
+        busy_f = self._frames_worker is not None
+        self.btn_frames.setEnabled(not busy_f and self.list_frames.count() >= 1)
+        self.btn_frames_cancel.setEnabled(busy_f)
+        self.btn_frames_checked.setEnabled(has_video and any(it.checked for it in self.items))
+        times_mode = self.cb_frames_how.currentIndex() == 1
+        for wdg in (self.ed_frames_start, self.ed_frames_end, self.sp_frames_every):
+            wdg.setEnabled(not times_mode)
+        self.ed_frames_times.setEnabled(times_mode)
         has_meta = self.meta is not None
         # 動画未選択でも、一括処理用に補正値・時刻表示の設定はできるようにする
         settable = has_meta or not has_video

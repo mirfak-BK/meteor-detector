@@ -419,7 +419,7 @@ def test_english_translations_are_complete():
 
 
 def test_stack_tab(app, tmp_path):
-    """「動画フレーム比較明合成」タブ: 追加して合成し、終わったら画面に結果を出す。"""
+    """「動画フレーム合成」タブ: 追加して合成し、終わったら画面に結果を出す。"""
     from PySide6.QtCore import QEventLoop, QTimer
     from test_detect import make_video
 
@@ -428,8 +428,8 @@ def test_stack_tab(app, tmp_path):
     v = tmp_path / "s.avi"
     make_video(v)
     w = MainWindow()
-    assert [w.tabs_top.tabText(i) for i in range(w.tabs_top.count())][-2:] == [
-        "動画結合", "動画フレーム比較明合成"]
+    assert [w.tabs_top.tabText(i) for i in range(w.tabs_top.count())][-3:] == [
+        "動画結合", "動画フレーム合成", "フレーム静止画抽出"]
     assert not w.btn_stack.isEnabled()
     w._stack_add([v, v])
     assert len(w.list_stack.paths()) == 1 and w.btn_stack.isEnabled()
@@ -447,4 +447,36 @@ def test_stack_tab(app, tmp_path):
     timer.stop()
     assert (tmp_path / "out" / "s_lighten.png").is_file()
     assert "1 枚の静止画を保存しました" in w.lbl_stack.text()
+    w.close()
+
+
+def test_frames_tab(app, tmp_path):
+    """「フレーム静止画抽出」タブ: 時刻を指定して取り出す。"""
+    from PySide6.QtCore import QEventLoop, QTimer
+    from test_detect import make_video
+
+    from meteor_detector.gui import MainWindow
+
+    v = tmp_path / "s.avi"
+    make_video(v)
+    w = MainWindow()
+    assert not w.btn_frames.isEnabled()
+    w._frames_add([v])
+    w.cb_frames_how.setCurrentIndex(1)
+    assert w.ed_frames_times.isEnabled() and not w.sp_frames_every.isEnabled()
+    w.ed_frames_times.setText("0:00.5, 1")
+    w.ed_frames_out.setText("")
+    w.cb_frames_fmt.setCurrentText("PNG")
+    w.start_frames()
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.timeout.connect(lambda: w._frames_worker is None and loop.quit())
+    timer.start(20)
+    QTimer.singleShot(30000, loop.quit)
+    loop.exec()
+    timer.stop()
+    fps = 30
+    names = sorted(p.name for p in (tmp_path / "s_frames").iterdir())
+    assert names == [f"s_f{round(0.5 * fps):06d}.png", f"s_f{fps:06d}.png"]
+    assert "2 枚の静止画を保存しました" in w.lbl_frames.text()
     w.close()

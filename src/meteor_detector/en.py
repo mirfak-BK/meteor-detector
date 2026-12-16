@@ -919,8 +919,6 @@ EN: dict[str, str] = {
         "Lighten-composites every frame including the time before and after (and any extension for a meteor train) (_full.tif etc.). The train is included, but over a long range the stars become lines too",
     "切り出した範囲の全フレームを比較明合成した静止画も作る (_full.tif など)":
         "Also make a still image that lighten-composites all frames of the clip (_full.tif etc.)",
-    '{0}_ほか{1}本_lighten':
-        '{0}_and_{1}_more_lighten',
     '指定した範囲にフレームがありません: {0}':
         'No frames in the given range: {0}',
     'フレームを読めませんでした: {0}':
@@ -929,10 +927,6 @@ EN: dict[str, str] = {
         'Videos with different frame sizes cannot be combined into one image: {0}',
     '{0} を合成中… ({1}/{2})':
         'Compositing {0}… ({1}/{2})',
-    '動画フレーム比較明合成':
-        'Lighten Composite',
-    '選んだ動画の全フレーム(範囲を指定すればその部分)を比較明合成して、静止画を作ります。動画ごとに1枚、または全部の動画を1枚にできます。Finder から動画をドロップして追加できます。撮影時刻を入れて書き出した動画では、時刻の文字も重なって写ります(時刻なしで書き出した動画を使うときれいです)。':
-        'Makes still images by lighten-compositing every frame of the chosen videos (or the given range). One image per video, or all videos in one image. Drop videos from Finder to add them. In videos exported with the recording time, the time text overlaps too (videos exported without the time give a clean result).',
     '検出結果でチェックした流星の、書き出し済みの動画クリップを追加します':
         'Adds the exported video clips of the meteors checked in the detection results',
     '先頭から (例 0:05)':
@@ -951,10 +945,6 @@ EN: dict[str, str] = {
         'Empty = the folder of the first video',
     '保存先フォルダ':
         'Save to folder',
-    '比較明合成':
-        'Lighten Composite',
-    '比較明合成する動画を選ぶ':
-        'Choose videos to composite',
     '動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)':
         'Videos (*.mp4 *.MP4 *.mov *.MOV *.m4v *.mts *.MTS *.avi)',
     '静止画の保存先フォルダ':
@@ -969,12 +959,68 @@ EN: dict[str, str] = {
         'Cannot save into the camera folders of an SD card. Choose a folder to save to',
     '範囲は 0:05 や 12.5 のように入れてください':
         'Enter the range like 0:05 or 12.5',
-    '比較明合成できませんでした:\n{0}':
-        'Could not make the lighten composite:\n{0}',
     'このフォルダには保存できません。保存先フォルダを指定してください:\n{0}':
         'Cannot save in this folder. Choose a folder to save to:\n{0}',
     '保存先フォルダを作れません:\n{0}':
         'Cannot create the folder:\n{0}',
     '{0} 枚の静止画を保存しました:':
         'Saved {0} still image(s):',
+    '{0} から取り出し中… ({1}/{2})':
+        'Extracting from {0}… ({1}/{2})',
+    '{0}_ほか{1}本_{2}':
+        '{0}_and_{1}_more_{2}',
+    '動画フレーム合成':
+        'Frame Composite',
+    'フレーム静止画抽出':
+        'Extract Frames',
+    '選んだ動画の全フレーム(範囲を指定すればその部分)を合成して、静止画を作ります。比較明は流星や流星痕を写し込み、平均・中央値はノイズの少ない星空(背景)になります。動画ごとに1枚、または全部の動画を1枚にできます。Finder から動画をドロップして追加できます。撮影時刻を入れて書き出した動画では、時刻の文字も重なって写ります(時刻なしで書き出した動画を使うときれいです)。':
+        'Makes still images by compositing every frame of the chosen videos (or the given range). Lighten keeps meteors and meteor trains; mean and median give a low-noise starry sky (background). One image per video, or all videos in one image. Drop videos from Finder to add them. In videos exported with the recording time, the time text overlaps too (videos exported without the time give a clean result).',
+    '平均・中央値はノイズが減りますが、流星のような一瞬の光は消えます。中央値は多いときは等間隔に選んだ 100 フレームで計算します':
+        'Mean and median reduce noise, but brief flashes such as meteors disappear. With many frames, median uses 100 evenly spaced frames',
+    '合成方法':
+        'Method',
+    '合成':
+        'Composite',
+    '選んだ動画のフレームを、そのまま1枚ずつ静止画として保存します。一定の間隔で(1 フレームごとなら全フレーム)、または時刻を指定して取り出せます。Finder から動画をドロップして追加できます。':
+        'Saves frames of the chosen videos as individual still images, at a regular interval (every 1 frame = all frames) or at given times. Drop videos from Finder to add them.',
+    '取り出し方':
+        'How',
+    ' フレームごと':
+        ' frame(s)',
+    '1 なら範囲内の全フレーム。24p の動画で 24 なら約1秒ごと':
+        '1 = every frame in the range. 24 in a 24p video = about every second',
+    '間隔':
+        'Every',
+    '例 0:05, 0:07.5, 1:02:03 (各動画の先頭からの時刻)':
+        'e.g. 0:05, 0:07.5, 1:02:03 (time from the start of each video)',
+    '時刻':
+        'Times',
+    '空欄なら動画と同じフォルダの「<動画名>_frames」':
+        'Empty = "<video>_frames" in the folder of the video',
+    '取り出す':
+        'Extract',
+    '中止しました。(それまでに保存した静止画は残っています)':
+        'Stopped. (Images saved so far are kept)',
+    '比較明 (明るいところを残す)':
+        'Lighten (keep the brightest)',
+    '平均':
+        'Mean',
+    '中央値':
+        'Median',
+    '合成する動画を選ぶ':
+        'Choose videos to composite',
+    '一定の間隔で':
+        'At a regular interval',
+    '時刻を指定':
+        'At given times',
+    '静止画を取り出す動画を選ぶ':
+        'Choose videos to extract frames from',
+    '合成できませんでした:\n{0}':
+        'Could not make the composite:\n{0}',
+    '時刻は 0:05, 0:07.5 のように入れてください':
+        'Enter times like 0:05, 0:07.5',
+    '静止画を取り出せませんでした:\n{0}':
+        'Could not extract the frames:\n{0}',
+    '{0} 枚の静止画を作ります。続けますか?':
+        'This will make {0} still images. Continue?',
 }
