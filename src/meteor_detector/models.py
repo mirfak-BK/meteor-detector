@@ -31,6 +31,9 @@ class MeteorEvent:
     peak_brightness: float
     hits: list[LineHit] = field(default_factory=list)
     reject: str | None = None  # 除外理由 (None=流星として採用)
+    train_sec: float | None = None      # 流星痕が見えていた秒数(測っていなければ None)
+    post_override: float | None = None  # 流星ごとに指定した後の余白(秒)。None は自動
+    export_id: int | None = None        # 書き出しファイルの番号(一度決めたら変えない)
 
     @property
     def start_sec(self) -> float:
@@ -72,6 +75,17 @@ class MeteorEvent:
         return self.end_sec - self.start_sec
 
 
+# 流星痕の測り方の版。変えたら上げる。古い版で測った train_sec は読み込むときに捨てて測り直す。
+TRAIN_METHOD = 2
+
+
+def fresh_train(data: dict, d: dict) -> dict:
+    """JSON の流星1件 d の train_sec が古い測り方なら None にする。"""
+    if data.get("train_method") != TRAIN_METHOD:
+        d["train_sec"] = None
+    return d
+
+
 def _dump(e: MeteorEvent, clip_start: datetime | None) -> dict:
     d = asdict(e) | {"start_sec": e.start_sec, "end_sec": e.end_sec}
     if clip_start is not None:
@@ -90,6 +104,7 @@ def save_events(events: list[MeteorEvent], path: Path, video: str,
         data["recording_start"] = clip_start.isoformat(timespec="milliseconds")
         data["clock_offset"] = clock_offset
     data.update(extra or {})
+    data["train_method"] = TRAIN_METHOD
     data["events"] = [_dump(e, clip_start) for e in events]
     if rejected:
         data["rejected"] = [_dump(e, clip_start) for e in rejected]
@@ -104,6 +119,7 @@ def load_events(path: Path) -> tuple[str, list[MeteorEvent]]:
             d.pop(k, None)
         hits = [LineHit(**h) for h in d.pop("hits", [])]
         d["bbox"] = tuple(d["bbox"])
+        fresh_train(data, d)
         events.append(MeteorEvent(**d, hits=hits))
     return data["video"], events
 

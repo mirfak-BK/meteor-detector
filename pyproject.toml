@@ -3,6 +3,8 @@ name = "meteor-detector"
 version = "0.1.0"
 description = "夜間の星空動画から流星を検出し、クリップ切り出し・静止画(比較明合成)作成を行うツール"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "opencv-python>=4.10",

@@ -46,6 +46,29 @@ def part_path(out: Path) -> Path:
     return out.with_name(f"{out.stem}.part{out.suffix}")
 
 
+ASIDE_DIR = "上書き前"
+
+
+def put_aside(files: list[Path]) -> list[Path]:
+    """作り直す前のファイルを、同じフォルダの「上書き前」フォルダへ移す(消さない)。移した先を返す。
+
+    同じ名前が既にあれば _2, _3 … を付けて、前に移したものも残す。
+    """
+    moved = []
+    for f in files:
+        if not f.is_file():
+            continue
+        keep = f.parent / ASIDE_DIR
+        keep.mkdir(exist_ok=True)
+        dst, k = keep / f.name, 2
+        while dst.exists():
+            dst = keep / f"{f.stem}_{k}{f.suffix}"
+            k += 1
+        os.replace(f, dst)
+        moved.append(dst)
+    return moved
+
+
 def _finish(part: Path, out: Path) -> Path:
     os.replace(part, out)
     return out
@@ -88,6 +111,7 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
                  meta: ClipMeta | None = None, font: str | None = None,
                  lead_still: np.ndarray | None = None, lead_sec: float = 1.0,
+                 stamp_pos: str = "bottom",
                  audio: bool = True, cancel: Callable[[], bool] | None = None,
                  **_ignored) -> Path:
     """クリップを書き出す。
@@ -146,7 +170,7 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
                     if cancel is not None and cancel():
                         raise ExportCancelled()
                     if meta is not None:
-                        stamp.apply_uint8(frame, meta.format_time(n / fps), font)
+                        stamp.apply_uint8(frame, meta.format_time(n / fps), font, stamp_pos)
                     proc.stdin.write(frame.tobytes())
             except BrokenPipeError:
                 pass  # ffmpeg が先に終了した。下で終了コードとメッセージを確認する
@@ -166,8 +190,8 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
     return _finish(part, out)
 
 
-def make_digest(segments: list[Path], out: Path) -> Path:
-    """同じ設定で書き出した動画をつなげて1本にする(再エンコードなし)。"""
+def make_digest(segments: list[Path], out: Path, audio: bool = True) -> Path:
+    """同じ設定で書き出した動画をつなげて1本にする(再エンコードなし)。audio=False で音声を除く。"""
     if not segments:
         raise ValueError("つなげる動画がありません")
     ffmpeg = _ffmpeg()
@@ -178,7 +202,7 @@ def make_digest(segments: list[Path], out: Path) -> Path:
     part = part_path(out)
     try:
         _run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
-              "-c", "copy", "-movflags", "+faststart", str(part)])
+              "-c", "copy", *([] if audio else ["-an"]), "-movflags", "+faststart", str(part)])
     except BaseException:
         part.unlink(missing_ok=True)
         raise
@@ -199,13 +223,78 @@ def digest_segments(files: list[Path]) -> list[Path]:
     return [f for f in files if f.suffix == ".mp4" and not f.name.endswith("_all_meteors.mp4")]
 
 
+def _time_order(outdir: Path, video: Path) -> dict[int, int]:
+    """出力フォルダの検出結果 JSON から、ファイル番号 → 流星の始まりのフレーム。
+
+    除外から後でチェックした流星などは番号が最後に付くので、番号順ではなく時刻順に並べるのに使う。
+    """
+    import json
+
+    try:
+        data = json.loads((outdir / f"{video.stem}_events.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {d["export_id"]: d["start_frame"]
+            for d in data.get("events", []) + data.get("rejected", [])
+            if isinstance(d, dict) and d.get("export_id") is not None and "start_frame" in d}
+
+
+def _sort_by_time(items: list[tuple[int, Path]], outdir: Path, video: Path) -> list[Path]:
+    order = _time_order(outdir, video)
+    # 時刻の分かるものは時刻順、分からないものは番号順でその後ろ
+    return [f for _, _, f in sorted((order.get(i, float("inf")), i, f) for i, f in items)]
+
+
+def digest_segments_in(outdir: Path, video: Path, prefer_combined: bool) -> list[Path]:
+    """出力フォルダにある、この動画の全流星の動画(時刻順)。一部だけ書き出し直しても全流星をつなげる。"""
+    import re
+
+    pat = re.compile(re.escape(video.stem) + r"_meteor(\d{3,})" +
+                     ("_combined" if prefer_combined else "") + r"\.mp4$")
+    found = [(int(m.group(1)), f) for f in outdir.glob(f"{video.stem}_meteor*.mp4")
+             if (m := pat.match(f.name))]
+    return _sort_by_time(found, outdir, video)
+
+
+def event_files(outdir: Path, video: Path, export_id: int, *, clip: bool = True,
+                still: bool = True, combined: bool = False, fmt: str = "tif") -> list[Path]:
+    """export_event が作るファイル名(番号 export_id の流星)。"""
+    base = outdir / f"{video.stem}_meteor{export_id:03d}"
+    return ([base.with_suffix(".mp4")] if clip else []) \
+        + ([base.with_suffix(f".{fmt}")] if still else []) \
+        + ([base.with_name(base.name + "_combined.mp4")] if combined else [])
+
+
+def selected_digest_path(outdir: Path, video: Path, name: str) -> Path:
+    """チェックした流星だけをつなげた動画のファイル名 (<動画名>_<name>.mp4)。"""
+    import re
+
+    name = re.sub(r'[\\/:*?"<>|]+', "_", name.strip()) or "selected"
+    return outdir / f"{video.stem}_{name}.mp4"
+
+
+def selected_segments(outdir: Path, video: Path, ids: list[int],
+                      prefer_combined: bool) -> tuple[list[Path], list[int]]:
+    """番号 ids の流星の動画(時刻順)と、見つからなかった番号。"""
+    found, missing = [], []
+    for i in sorted(ids):
+        cands = ([outdir / f"{video.stem}_meteor{i:03d}_combined.mp4"] if prefer_combined else [])
+        cands.append(outdir / f"{video.stem}_meteor{i:03d}.mp4")
+        f = next((c for c in cands if c.is_file()), None)
+        if f is None:
+            missing.append(i)
+        else:
+            found.append((i, f))
+    return _sort_by_time(found, outdir, video), missing
+
+
 def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                  clip: bool = True, still: bool = True, fmt: str = "tif",
                  pre: float = 1.0, post: float = 1.0, copy: bool = False,
                  combined: bool = False, still_sec: float = 1.0, audio: bool = True,
                  meta: ClipMeta | None = None, timestamp: bool = True,
                  font: str | None = None, skip_existing: bool = False,
-                 box: dict | None = None,
+                 box: dict | None = None, train: dict | None = None,
                  cancel: Callable[[], bool] | None = None, **_ignored) -> list[Path]:
     """1つの流星を書き出す(CLI と GUI 共通)。
 
@@ -215,10 +304,17 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
     timestamp=True かつ meta があれば、すべてに撮影時刻(補正済み)を入れる。
     audio=False なら動画を無音で書き出す。
     skip_existing=True なら、すでにあるファイルは作り直さない(中断後の続きの書き出し用)。
+    train … {"max_sec": 60} を渡すと流星痕の長さを測り、痕が消えるまで後の余白を延ばす。
+            event.post_override(流星ごとの指定)があればそちらを優先。
     box … 流星を囲む設定 {"shape": "ellipse"|"rect", "color": "#FFD200", "opacity": 0.8,
           "thickness": 0, "on_still": False}。楕円は流星の始点・終点を囲む向きで描く。まとめ動画の静止画に描き、on_still=True なら静止画ファイルにも描く。
     """
     from .still import meteor_over_background, save_image
+    from .train import effective_post
+
+    # 流星ごとの指定、または流星痕が消えるまで後の余白を延ばす
+    if train or event.post_override is not None:
+        post = effective_post(event, post, train, video)
 
     outdir.mkdir(parents=True, exist_ok=True)
     base = outdir / f"{video.stem}_meteor{event.id:03d}"
@@ -238,15 +334,23 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
             raise ExportCancelled()
 
     check()
+    pos = "bottom"
+    if stamp_meta is not None:  # 時刻を流星(と枠)に重ならない位置に置く
+        info = probe(video)
+        pts = stamp.avoid_points(event.bbox, [(h.x1, h.y1, h.x2, h.y2) for h in event.hits],
+                                 event.endpoints(), info.width, info.height, box)
+        pos = stamp.choose_position(stamp_meta.format_time(event.start_sec), info.width,
+                                    info.height, pts, font)
     if "clip" in todo:
         written.append(extract_clip(video, event, todo["clip"], pre, post, copy,
-                                    meta=stamp_meta, font=font, audio=audio, cancel=cancel))
+                                    meta=stamp_meta, font=font, audio=audio, cancel=cancel,
+                                    stamp_pos=pos))
         check()
     img = None
     if "still" in todo or "combined" in todo:
         img = meteor_over_background(video, event.start_frame, event.end_frame + 1)
         if stamp_meta is not None:
-            img = stamp.apply_float(img, stamp_meta.format_time(event.start_sec), font)
+            img = stamp.apply_float(img, stamp_meta.format_time(event.start_sec), font, pos)
         check()
     boxed = None
     if box is not None and img is not None:
@@ -267,6 +371,6 @@ def export_event(video: Path, event: MeteorEvent, outdir: Path, *,
                             cv2.COLOR_RGB2BGR)
         written.append(extract_clip(video, event, todo["combined"], pre, post, meta=stamp_meta,
                                     font=font, lead_still=lead, lead_sec=still_sec, audio=audio,
-                                    cancel=cancel))
+                                    cancel=cancel, stamp_pos=pos))
     order = [t for t in targets.values() if t is not None]
     return sorted(written, key=order.index)

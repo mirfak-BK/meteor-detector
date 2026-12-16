@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>流星動画撮影のアドバイス</title>
+<style>
+:root {
+  --bg: #12151b; --panel: #1a1e26; --panel2: #222733; --line: #2e3442;
+  --text: #e3e6ec; --muted: #9aa3b2; --accent: #ffd200; --accent2: #5ac8fa;
+  --ok: #6fd08c; --warn: #e8a33d; --code: #0d1016;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.75 -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+a { color: var(--accent2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line); padding: 22px 16px;
+}
+nav .brand { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+nav .brand span { color: var(--accent); }
+nav .ver { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav li { counter-increment: s; }
+nav li a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); font-size: 14px; }
+nav li a::before { content: counter(s) ". "; color: var(--muted); }
+nav li a:hover, nav li a.active { background: var(--panel2); text-decoration: none; }
+main { max-width: 980px; padding: 34px 48px 80px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .02em; }
+h1 .star { color: var(--accent); }
+.lead { color: var(--muted); margin: 0 0 26px; }
+section { padding-top: 14px; margin-bottom: 30px; }
+h2 {
+  font-size: 21px; margin: 18px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+h3 { font-size: 16.5px; margin: 22px 0 8px; color: #f1f3f7; }
+p { margin: 8px 0; }
+ul, ol.steps { padding-left: 1.4em; margin: 8px 0; }
+li { margin: 3px 0; }
+code {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
+  background: var(--panel2); padding: 1px 6px; border-radius: 4px; color: #f6e7a8;
+}
+.cmd {
+  position: relative; background: var(--code); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; margin: 10px 0; overflow-x: auto;
+}
+.cmd pre { margin: 0; font: 13px/1.6 "SF Mono", Menlo, Consolas, monospace; color: #dfe6f0; white-space: pre; }
+.cmd .copy {
+  position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 2px 9px; cursor: pointer;
+  background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 5px;
+}
+.cmd .copy:hover { color: var(--text); }
+.cmd .copy.done { color: var(--ok); border-color: var(--ok); }
+table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { background: var(--panel); color: var(--muted); font-weight: 600; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+.note, .warn, .tip {
+  border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.note { border-left: 4px solid var(--accent2); }
+.warn { border-left: 4px solid var(--warn); }
+.tip  { border-left: 4px solid var(--ok); }
+.note b, .warn b, .tip b { display: block; margin-bottom: 2px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.flow .st {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  font-size: 14px; min-width: 120px; text-align: center;
+}
+.flow .st small { display: block; color: var(--muted); font-size: 12px; }
+.flow .ar { color: var(--muted); }
+.screen {
+  display: grid; grid-template-columns: 34% 1fr; grid-template-rows: auto auto; gap: 8px;
+  background: #0f1217; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 12px 0;
+  font-size: 13px;
+}
+.screen .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.screen .pane b { color: var(--accent); }
+.screen .left { grid-row: 1 / span 2; }
+.screen .left div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.screen .left div:last-child { border-bottom: 0; }
+.kbd { font: 12px Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); }
+.muted { color: var(--muted); }
+footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 40px; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; }
+  main { padding: 24px 18px 60px; }
+  .screen { grid-template-columns: 1fr; }
+  .screen .left { grid-row: auto; }
+}
+@media print {
+  body { background: #fff; color: #000; }
+  nav, .copy { display: none; }
+  .layout { display: block; }
+  .cmd, .note, .warn, .tip, th, .flow .st, .screen, .screen .pane { background: #f6f6f6 !important; color: #000; border-color: #ccc; }
+  .cmd pre, code { color: #000; }
+  a { color: #000; }
+}
+.bar { display:flex; height:22px; border-radius:4px; overflow:hidden; border:1px solid var(--line); margin:4px 0 2px; }
+.bar .on { background: var(--accent); } .bar .off { background: #3a4152; }
+.bars td:first-child { width: 90px; }
+.ok { color: var(--ok); font-weight: 600; } .ng { color: var(--warn); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand">流星動画<span>撮影</span>のアドバイス</div>
+  <div class="ver">ZV-E1 / 4K 24p で流星を撮るとき</div>
+  <ol id="toc">
+    <li><a href="#summary">まとめ(おすすめ設定)</a></li>
+    <li><a href="#shutter">シャッター速度と隙間</a></li>
+    <li><a href="#lens">レンズと焦点距離</a></li>
+    <li><a href="#comp">レンズ補正は切る</a></li>
+    <li><a href="#rec">記録方式・画質</a></li>
+    <li><a href="#field">現場での準備</a></li>
+    <li><a href="#app">アプリ側の合わせ方</a></li>
+    <li><a href="#c0104">調査: 20mm で誤検出が増えた理由</a></li>
+  </ol>
+</nav>
+<main>
+<h1><span class="star">☄</span> 流星動画撮影のアドバイス</h1>
+<p class="lead">Meteor Detector で検出しやすく、見ても滑らかな流星動画を撮るための設定と考え方。ソニー ZV-E1・4K 24p を例にしています(他のカメラでも考え方は同じ)。</p>
+
+<section id="summary">
+<h2>まとめ(おすすめ設定)</h2>
+<table>
+<tr><th>項目</th><th>おすすめ</th><th>理由</th></tr>
+<tr><td>フレームレート</td><td>24p(23.98p)</td><td>1コマの露出を長くでき、暗い流星・星が写る</td></tr>
+<tr><td>シャッター速度</td><td><b>1/25</b></td><td>1コマの間隔(約 1/24 秒)をほぼ使い切り、毎コマ新しい画像になる。隙間ほぼなし・動きも滑らか</td></tr>
+<tr><td>レンズ補正</td><td><b>周辺光量補正: 切</b>(歪曲収差補正・倍率色収差補正も切にできれば切)</td><td>隅を明るく持ち上げる補正はノイズも持ち上げ、隅に誤検出が集中する(<a href="#comp">詳しく</a>)</td></tr>
+<tr><td>絞り</td><td>開放〜1/3 段絞る</td><td>明るさ優先。隅の周辺減光が気になれば少し絞る(補正で持ち上げるより良い)</td></tr>
+<tr><td>ISO</td><td>空の背景が真っ黒にならず、明るい星が白飛びしない程度</td><td>暗い流星を写すため。上げすぎるとノイズで誤検出が増える</td></tr>
+<tr><td>記録設定</td><td>できるだけ高いビットレート(24p で 100M など)</td><td>夜空のノイズは圧縮に厳しい。低いビットレートは圧縮のくずれ(ブロック・すじ)が誤検出のもとになる</td></tr>
+<tr><td>フォーカス</td><td>MF。明るい星を拡大して一番小さく</td><td>星・流星が細く鋭いほど検出しやすい</td></tr>
+<tr><td>ホワイトバランス</td><td>固定(オートは切)</td><td>途中で色が変わると明るさの変化として拾われることがある</td></tr>
+<tr><td>手ぶれ補正</td><td>三脚では切</td><td>補正の微小な動きで星が揺れると、星のまたたきが増える</td></tr>
+<tr><td>カメラの時計</td><td>撮影前にスマートフォンなどの正確な時刻に合わせる</td><td>撮影時刻の表示が正確になる(ずれていてもアプリで補正はできる)</td></tr>
+</table>
+<div class="note"><b>メニューの場所(ZV-E1)</b>レンズ補正は MENU →(撮影)→[画質/記録]→[レンズ補正]。周辺光量補正は [オート]/[弱]/[切] から選べます。レンズによっては切にできない項目があります。</div>
+</section>
+
+<section id="shutter">
+<h2>シャッター速度と隙間</h2>
+<p>動画は <b>1/24 秒(約 41.7 ms)ごとに1コマ</b> 撮ります。この間隔はシャッター速度を変えても変わりません。シャッター速度は、その間隔のうち <b>光を集める長さ</b> です。</p>
+<ul>
+<li>露出している間に流星が動いた分が、1コマに写る線になる</li>
+<li>露出していない残りの時間に動いた分が、次のコマの線との <b>隙間</b> になる</li>
+</ul>
+<p>だから <b>シャッターを速く(露出を短く)するほど、線は短く隙間は長く</b> なり、比較明合成の静止画では点線になります。</p>
+<p>反対に、1/24 秒より長い露出(1/20, 1/15, 1/13 …)では1コマの間隔に収まらないので、カメラは2コマ分の時間で1枚撮り、同じ画像を2コマ続けて出します。動きがカクカクし、しかも2コマ分の時間のうち露出していない残りが隙間になります。<span class="muted">(下の図は推定した動き。黄色 = 露出、灰色 = 露出していない時間。4コマ分)</span></p>
+<table class="bars">
+<tr><th>シャッター</th><th>露出のしかた(4コマ分)</th><th>隙間</th><th>動き</th></tr>
+<tr><td>1/13</td><td style="width:45%"><div class="bar"><div class="on" style="width:46.163069544364504%"></div><div class="off" style="width:3.8369304556354953%"></div><div class="on" style="width:46.163069544364504%"></div><div class="off" style="width:3.8369304556354953%"></div></div></td><td>約 8%</td><td>× 同じ画像が2コマ続く(実質12コマ)</td></tr>
+<tr><td>1/15</td><td style="width:45%"><div class="bar"><div class="on" style="width:39.988009592326144%"></div><div class="off" style="width:10.01199040767386%"></div><div class="on" style="width:39.988009592326144%"></div><div class="off" style="width:10.01199040767386%"></div></div></td><td>約 20%</td><td>× 同じ画像が2コマ続く</td></tr>
+<tr><td>1/20</td><td style="width:45%"><div class="bar"><div class="on" style="width:29.976019184652277%"></div><div class="off" style="width:20.023980815347723%"></div><div class="on" style="width:29.976019184652277%"></div><div class="off" style="width:20.023980815347723%"></div></div></td><td>約 40%</td><td>× 同じ画像が2コマ続く</td></tr>
+<tr><td>1/25</td><td style="width:45%"><div class="bar"><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div><div class="on" style="width:23.98081534772182%"></div><div class="off" style="width:1.0191846522781796%"></div></div></td><td>約 4%</td><td>◎ 毎コマ新しい画像</td></tr>
+<tr><td>1/30</td><td style="width:45%"><div class="bar"><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div><div class="on" style="width:19.964028776978417%"></div><div class="off" style="width:5.035971223021585%"></div></div></td><td>約 20%</td><td>○</td></tr>
+<tr><td>1/50</td><td style="width:45%"><div class="bar"><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div><div class="on" style="width:11.99040767386091%"></div><div class="off" style="width:13.00959232613909%"></div></div></td><td>約 52%</td><td>○ ただし点線になる</td></tr>
+</table>
+<div class="tip"><b>結論</b>24p なら <strong>1/25</strong> がいちばんよい: 毎コマ新しい画像で滑らか、隙間は約 4%。明るさが足りなければシャッターではなく ISO・絞りで補う。</div>
+<p class="muted">補足: 流星のような動く光は、露出時間を短くしても線の明るさはあまり変わりません(1つの画素の上を通る時間で決まるため)。暗くなるのは空の背景と星です。</p>
+</section>
+
+<section id="lens">
+<h2>レンズと焦点距離</h2>
+<table>
+<tr><th>焦点距離</th><th>よい点</th><th>気をつける点</th></tr>
+<tr><td>広角(20mm など)</td><td>写る範囲が広く、流星が入る確率が高い</td><td>流星が小さく短く写る。周辺減光が強く、隅が暗い・ノイズが多い。アプリの「最小の長さ」を短くする必要があり、ノイズも拾いやすい</td></tr>
+<tr><td>標準(35mm など)</td><td>流星が長く写り、検出しやすい・見栄えがよい</td><td>写る範囲が狭い</td></tr>
+</table>
+<ul>
+<li>写る流星の長さは焦点距離に比例します(20mm は 35mm の約 0.57 倍)。アプリでは「レンズの焦点距離」→「長さを合わせる」で設定を換算できます。</li>
+<li>開放 F1.4 などの明るい広角レンズは隅の減光が大きい(今回の 20mm では隅の明るさが中央の約半分)。少し絞ると隅の減光とノイズの差が小さくなります。</li>
+<li>マウントアダプター経由のレンズはカメラがレンズを認識せず、レンズ補正が働かないことが多い。純正・対応レンズでは補正が自動で働くので、次の章の設定を確認してください。</li>
+</ul>
+</section>
+
+<section id="comp">
+<h2>レンズ補正は切る</h2>
+<p><b>周辺光量補正(シェーディング補正)</b> は、レンズの周辺減光で暗くなった隅を、カメラが明るく持ち上げる機能です。明るさと一緒に <b>ノイズも持ち上げる</b> ので、夜空の動画では隅だけノイズが目立ちます。</p>
+<ul>
+<li>流星検出は「前のコマより明るくなった所」を探すので、ノイズの多い隅に誤検出が集中します。</li>
+<li>歪曲収差補正は画像を変形して作り直すため、ノイズの粒が引き伸ばされ、短い線に見えやすくなります。</li>
+<li>どれも撮った後に編集ソフトで補正できます(流星の確認・検出には補正前の方が向いています)。</li>
+</ul>
+<div class="warn"><b>今回のデータで確認したこと</b>20mm のビデオ(C0104)は隅の明るさが中央の約半分なのに、コマ間のノイズは中央の約 1.4〜1.7 倍ありました。ふつう暗い所ほどノイズは小さくなるので、カメラが隅を持ち上げている(周辺光量補正が働いている)と考えられます。35mm(マウントアダプター)のときは補正が働かず、問題になりませんでした。</div>
+</section>
+
+<section id="rec">
+<h2>記録方式・画質</h2>
+<ul>
+<li><b>ビットレートは高めに。</b>夜空のノイズは細かく動き続けるので、圧縮に最も厳しい映像です。ビットレートが低いと、コマの種類(I/P/B)ごとにノイズの残り方が変わり、コマ間の差にすじやブロックが出ます。今回の C0104 は約 57 Mbps(XAVC S 4K 8bit 4:2:0)で、誤検出が P/I コマに少し偏っていました。24p なら 100M の設定や、カードが対応していれば XAVC S-I(イントラ)も選べます(対応する速さのカードが必要)。</li>
+<li><b>ガンマ・ピクチャープロファイル。</b>HLG や S-Log などの暗部を持ち上げるガンマは、暗い空のノイズも持ち上げます。検出のためには標準的なガンマの方がノイズが少なく扱いやすい(見栄えを作り込むなら後で調整)。</li>
+<li><b>長時間の連続撮影。</b>今回の動画では、時間がたつにつれて隅のノイズと誤検出の数が増えていました(最初の5分 44 件 → 55〜60分の5分間 818 件)。センサーの温度が上がるとノイズが増えます。外気で冷える置き方にする・ときどき録画を区切るのも手です。</li>
+</ul>
+</section>
+
+<section id="field">
+<h2>現場での準備</h2>
+<ul>
+<li><b>結露対策</b>: レンズヒーターを巻く。夜半から急に曇ることがある。</li>
+<li><b>電源</b>: 長時間は外部給電(USB PD)かバッテリー交換の予定を立てる。寒いとバッテリーの持ちが落ちる。</li>
+<li><b>カード</b>: 容量と速さ(ビットレートに対応した規格)を確認。</li>
+<li><b>構図</b>: 地上は少なめに。街灯・車のライト・揺れる木は誤検出のもと(アプリのマスクで除外できる)。流星群なら放射点から少し離れた方向に向けると、長い流星が写りやすい。</li>
+<li><b>時計</b>: カメラの時計を正確な時刻に合わせておく。撮影開始時にスマートフォンの時刻表示を写しておくと、後でずれを確かめられる。</li>
+<li><b>ピント・露出の確認</b>: 撮り始める前に数秒撮って再生し、星が点になっているか、空が暗すぎないかを見る。</li>
+</ul>
+</section>
+
+<section id="app">
+<h2>アプリ側の合わせ方</h2>
+<table>
+<tr><th>こんなとき</th><th>アプリの設定</th></tr>
+<tr><td>焦点距離が違う</td><td>「レンズの焦点距離」に入れて「長さを合わせる」(20mm なら 14 px / 34 px)。誤検出が多ければ少し長めに(例 18 / 40)</td></tr>
+<tr><td>地上風景・街灯の誤検出</td><td>「マスク」→「描く・直す…」で地上を塗る</td></tr>
+<tr><td>隅のノイズが多い</td><td>自動で対応(場所ごとのノイズに合わせて閾値を上げる)。撮影側では周辺光量補正を切る</td></tr>
+<tr><td>暗い流星を拾いたい</td><td>「感度」を少し下げる(6 → 5)。誤検出も増えるのでマスクと併用</td></tr>
+<tr><td>時計がずれていた</td><td>「カメラ時計の補正」</td></tr>
+</table>
+</section>
+
+<section id="c0104">
+<h2>調査: 20mm で誤検出が増えた理由(C0104)</h2>
+<p>20mm F1.4 のレンズ(カメラが認識するレンズ)・1/25 で撮った動画 C0104 を調べた例です。</p>
+<table>
+<tr><th>調べたこと</th><th>結果</th></tr>
+<tr><td>誤検出の場所</td><td>右上・左上の隅と画面の上端に集中(候補 5,686 件の半分以上が画面の上の方)</td></tr>
+<tr><td>隅の明るさとノイズ</td><td>隅の明るさは中央の約半分なのに、コマ間のノイズは約 1.4〜1.7 倍 → 周辺光量補正で隅を持ち上げていると推定</td></tr>
+<tr><td>時間による変化</td><td>誤検出は撮影が進むほど増加(最初の5分 44 件 → 55〜60分 818 件)。隅のノイズも増えていた(センサーの温度上昇と推定)</td></tr>
+<tr><td>線の長さ・向き</td><td>誤検出の線の約 87% が 25 px 未満(最小の長さ 14 px で拾っていた)。7 割が水平に近い(ノイズの粒が横に少しつながっている・圧縮の影響)</td></tr>
+<tr><td>圧縮</td><td>H.264 約 57 Mbps・Long GOP(I コマ 12 コマごと)。誤検出は I/P コマで少し多い</td></tr>
+<tr><td>カメラの揺れ・重複コマ</td><td>なし(星の位置はコマ間で 0.02 px 以内、毎コマ新しい画像)</td></tr>
+</table>
+<div class="tip"><b>アプリ側の対策</b>場所ごとにノイズの大きさを学び、ノイズの多い場所ほど閾値を上げるようにしました(中央などノイズがふつうの場所はこれまで通り)。C0104 の 58〜59 分(70 秒間)で試すと、マスクなしで流星と判定された数が 804 件 → 1 件(地上の部分)、候補全体が 4,477 件 → 98 件に減りました。35mm で撮った C0085・C0088 の流星 18 本は、変更後もすべて検出されました。</div>
+<div class="note"><b>撮影側の対策</b>周辺光量補正を切る・ビットレートを上げる・(必要なら)少し絞る。これで隅のノイズそのものが減り、暗い流星も拾いやすくなります。</div>
+</section>
+
+<footer>Meteor Detector — 流星動画撮影のアドバイス。カメラのメニュー名は ZV-E1 のヘルプガイドに基づきます。</footer>
+</main>
+</div>
+<script>
+// コードブロックにコピー用ボタンを付ける
+document.querySelectorAll(".cmd").forEach(function (box) {
+  var btn = document.createElement("button");
+  btn.className = "copy"; btn.textContent = "コピー";
+  btn.addEventListener("click", function () {
+    var text = box.querySelector("pre").innerText;
+    var done = function () { btn.textContent = "コピーしました"; btn.classList.add("done");
+      setTimeout(function () { btn.textContent = "コピー"; btn.classList.remove("done"); }, 1500); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+  });
+  box.appendChild(btn);
+});
+// 目次:今読んでいる章を強調
+var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+var secs = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+function mark() {
+  var y = window.scrollY + 120, cur = 0;
+  secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+  links.forEach(function (a, i) { a.classList.toggle("active", i === cur); });
+}
+window.addEventListener("scroll", mark, { passive: true }); mark();
+</script>
+</body>
+</html>

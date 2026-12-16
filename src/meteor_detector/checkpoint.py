@@ -26,7 +26,12 @@ def checkpoint_path(outdir: Path, video: Path) -> Path:
 
 
 def params_dict(p: DetectParams) -> dict:
-    return {k: (str(v) if isinstance(v, Path) else v) for k, v in asdict(p).items()}
+    from .mask import signature
+
+    d = {k: (str(v) if isinstance(v, Path) else v) for k, v in asdict(p).items()}
+    if p.mask is not None:  # 同じファイル名でマスクを描き直したら、別の条件とみなす
+        d["mask_sig"] = signature(p.mask)
+    return d
 
 
 def _key(video: Path, p: DetectParams, start: int, end: int) -> dict:

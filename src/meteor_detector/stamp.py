@@ -1,4 +1,6 @@
-"""撮影時刻などの文字を画像の下部中央に描く(動画フレーム・静止画 共通)。
+"""撮影時刻などの文字を画像に描く(動画フレーム・静止画 共通)。
+
+ふだんは下部中央に描き、流星と重なるときは重ならない位置(左下・右下・上部…)へ移す。
 
 ffmpeg の drawtext フィルタは Homebrew 版などに含まれないことがあるため使わず、
 Pillow で文字を描いて OpenCV/numpy で合成する。
@@ -47,7 +49,12 @@ class Stamp:
     text: np.ndarray  # 文字の不透明度 float32 (高さ, 幅, 1) 0〜1
 
 
-def render(text: str, width: int, height: int, font: str | None = None) -> Stamp:
+# 時刻を置く位置の候補(この順に、流星と重ならないものを選ぶ)
+POSITIONS = ("bottom", "bottom-left", "bottom-right", "top", "top-left", "top-right")
+
+
+def _layout(text: str, width: int, height: int, font: str | None, pos: str = "bottom"):
+    """文字の大きさと描く位置。(フォント, 文字の範囲, 余白, x0, y0, 帯の幅, 帯の高さ)"""
     from PIL import Image, ImageDraw
 
     size = max(16, round(height * 0.032))
@@ -55,9 +62,26 @@ def render(text: str, width: int, height: int, font: str | None = None) -> Stamp
     l, t, r, b = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text, font=f)
     pad = round(size * 0.35)
     bw, bh = (r - l) + 2 * pad, (b - t) + 2 * pad
-    x0 = max(0, (width - bw) // 2)
-    y0 = max(0, int(height - (b - t) - height * 0.04) - pad)
-    bw, bh = min(bw, width - x0), min(bh, height - y0)
+    side = round(width * 0.03)
+    if pos.endswith("left"):
+        x0 = side
+    elif pos.endswith("right"):
+        x0 = width - side - bw
+    else:
+        x0 = (width - bw) // 2
+    if pos.startswith("top"):
+        y0 = round(height * 0.04)
+    else:
+        y0 = int(height - (b - t) - height * 0.04) - pad
+    x0, y0 = max(0, x0), max(0, y0)
+    return f, (l, t), pad, x0, y0, min(bw, width - x0), min(bh, height - y0)
+
+
+def render(text: str, width: int, height: int, font: str | None = None,
+           pos: str = "bottom") -> Stamp:
+    from PIL import Image, ImageDraw
+
+    f, (l, t), pad, x0, y0, bw, bh = _layout(text, width, height, font, pos)
     img = Image.new("L", (bw, bh), 0)
     ImageDraw.Draw(img).text((pad - l, pad - t), text, font=f, fill=255)
     txt = np.asarray(img, np.float32)[..., None] / 255.0
@@ -65,10 +89,62 @@ def render(text: str, width: int, height: int, font: str | None = None) -> Stamp
     return Stamp(x0, y0, box, txt)
 
 
-def apply_uint8(frame: np.ndarray, text: str, font: str | None = None) -> np.ndarray:
+def choose_position(text: str, width: int, height: int, points: np.ndarray,
+                    font: str | None = None) -> str:
+    """時刻の帯(少し広げた範囲)に入る点 points (N, 2) が最も少ない位置。0 個なら候補順で最初のもの。"""
+    if len(points) == 0:
+        return POSITIONS[0]
+    m = round(height * 0.02)
+    best, best_n = POSITIONS[0], None
+    for pos in POSITIONS:
+        _, _, _, x0, y0, bw, bh = _layout(text, width, height, font, pos)
+        inside = ((points[:, 0] >= x0 - m) & (points[:, 0] <= x0 + bw + m)
+                  & (points[:, 1] >= y0 - m) & (points[:, 1] <= y0 + bh + m))
+        n = int(inside.sum())
+        if n == 0:
+            return pos
+        if best_n is None or n < best_n:
+            best, best_n = pos, n
+    return best
+
+
+def avoid_points(bbox: tuple[int, int, int, int], segments: list[tuple[float, float, float, float]],
+                 ends: tuple[tuple[float, float], tuple[float, float]] | None,
+                 width: int, height: int, box: dict | None = None) -> np.ndarray:
+    """時刻と重ねたくない点: 流星の線分の上の点と、枠を描くならその枠の上の点。"""
+    pts = []
+    if ends is not None:  # 始点〜終点の全体(途中で検出が途切れた部分も)
+        segments = [*segments, (*ends[0], *ends[1])]
+    for x1, y1, x2, y2 in segments:
+        n = max(2, int(math.hypot(x2 - x1, y2 - y1) / 4))
+        t = np.linspace(0, 1, n)
+        pts.append(np.stack([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t], 1))
+    if not segments:  # 線分が無ければ範囲の四角
+        x, y, bw, bh = bbox
+        gx, gy = np.meshgrid(np.linspace(x, x + bw, 12), np.linspace(y, y + bh, 12))
+        pts.append(np.stack([gx.ravel(), gy.ravel()], 1))
+    if box is not None:
+        g = highlight_shape(bbox, ends, width, height, box.get("shape", "ellipse"),
+                            int(box.get("thickness", 0)))
+        if g["shape"] == "rect":
+            x0, y0, x1, y1 = g["rect"]
+            t = np.linspace(0, 1, 50)
+            pts += [np.stack([x0 + (x1 - x0) * t, np.full_like(t, yv)], 1) for yv in (y0, y1)]
+            pts += [np.stack([np.full_like(t, xv), y0 + (y1 - y0) * t], 1) for xv in (x0, x1)]
+        else:
+            (cx, cy), (a, b), ang = g["center"], g["axes"], g["angle"]
+            th = np.linspace(0, 2 * math.pi, 180)
+            c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+            ex, ey = a * np.cos(th), b * np.sin(th)
+            pts.append(np.stack([cx + ex * c - ey * s, cy + ex * s + ey * c], 1))
+    return np.concatenate(pts) if pts else np.zeros((0, 2))
+
+
+def apply_uint8(frame: np.ndarray, text: str, font: str | None = None,
+                pos: str = "bottom") -> np.ndarray:
     """uint8 BGR/RGB フレームに描く(その場で書き換えて返す)。"""
     h, w = frame.shape[:2]
-    s = render(text, w, h, font)
+    s = render(text, w, h, font, pos)
     bh, bw = s.text.shape[:2]
     roi = frame[s.y0:s.y0 + bh, s.x0:s.x0 + bw].astype(np.float32)
     roi = roi * (1.0 - s.box)
@@ -77,11 +153,12 @@ def apply_uint8(frame: np.ndarray, text: str, font: str | None = None) -> np.nda
     return frame
 
 
-def apply_float(img: np.ndarray, text: str, font: str | None = None) -> np.ndarray:
+def apply_float(img: np.ndarray, text: str, font: str | None = None,
+                pos: str = "bottom") -> np.ndarray:
     """float (0..1) RGB 画像に描く(コピーを返す)。"""
     out = img.copy()
     h, w = out.shape[:2]
-    s = render(text, w, h, font)
+    s = render(text, w, h, font, pos)
     bh, bw = s.text.shape[:2]
     roi = out[s.y0:s.y0 + bh, s.x0:s.x0 + bw] * (1.0 - s.box)
     out[s.y0:s.y0 + bh, s.x0:s.x0 + bw] = roi * (1.0 - s.text) + s.text

@@ -8,7 +8,15 @@ from pathlib import Path
 
 from . import checkpoint as ckpt
 from .detect import CancelFn, DetectionCancelled, DetectParams, ProgressFn, detect
-from .extract import digest_path, digest_segments, export_event, make_digest
+from .extract import (
+    ASIDE_DIR,
+    digest_path,
+    digest_segments,
+    digest_segments_in,
+    export_event,
+    make_digest,
+    put_aside,
+)
 from .meta import ClipMeta, load_meta
 from .models import load_events, mark_completed, read_json, save_events
 
@@ -60,7 +68,8 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
                   export_opts: dict | None = None, clock_offset: float | None = None,
                   progress: ProgressFn | None = None, cancel: CancelFn | None = None,
                   log: Callable[[str], None] = print, skip_done: bool = True,
-                  resume: bool = True, workers: int = 1, hwaccel: str = "auto") -> VideoResult:
+                  resume: bool = True, workers: int = 1, hwaccel: str = "auto",
+                  on_count: Callable[[int], None] | None = None) -> VideoResult:
     """1本の動画を検出し、流星すべてを書き出す。
 
     skip_done … 前回、書き出しまで終わった動画は何もしない
@@ -99,7 +108,7 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
             log(f"  前回の続きから検出を再開 (約 {fr * 100:.0f}% 検出済み)")
         meteors, rejected = detect(video, params, progress=progress, cancel=cancel,
                                    checkpoint=cp, resume=resume, workers=workers,
-                                   hwaccel=hwaccel)
+                                   hwaccel=hwaccel, on_count=on_count)
         n_rej = len(rejected)
         save_events(meteors, json_path, str(video), rejected,
                     clip_start=meta.time_at(0) if meta else None,
@@ -111,13 +120,25 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
     opts = dict(export_opts or {})
     if reuse:
         opts["skip_existing"] = True
+    elif not opts.get("skip_existing"):
+        # 検出し直したので番号が前回と変わる。前回の書き出しファイルは消さずに「上書き前」へ移す
+        old = [f for f in res.outdir.glob(f"{video.stem}_*.*")
+               if f.is_file() and f.name != json_path.name and ".part." not in f.name
+               and not f.name.startswith("._") and f.suffix.lower() in (".mp4", ".tif", ".png", ".jpg")]
+        if old:
+            put_aside(old)
+            log(f"  前回の書き出しファイル {len(old)} 個を「{ASIDE_DIR}」フォルダへ移しました")
     for ev in meteors:
         if cancel is not None and cancel():
             raise DetectionCancelled()
         when = f" {meta.format_time(ev.start_sec)}" if meta else ""
         log(f"  #{ev.id}{when} を書き出し中…")
         res.files += export_event(video, ev, res.outdir, meta=meta, cancel=cancel, **opts)
-    if opts.get("digest") and (segs := digest_segments(res.files)):
+        if ev.train_sec and ev.train_sec > 0.5 and ev.post_override is None:
+            log(f"    流星痕 {ev.train_sec:.1f} 秒 → 後の余白を延長")
+    if opts.get("digest") and (segs := digest_segments_in(res.outdir, video,
+                                                          bool(opts.get("combined")))
+                               or digest_segments(res.files)):
         log(f"  全流星を1本につなげています ({len(segs)} 本)…")
         res.files.append(make_digest(segs, digest_path(res.outdir, video)))
     mark_completed(json_path)

@@ -1,0 +1,38 @@
+#!/bin/bash
+# Meteor Detector の起動用(ターミナルを開かずに GUI を起動する)。
+# この .app は meteor-detector フォルダの中に置いたまま使うか、「アプリケーション」フォルダへ
+# 移しても使える(そのときは setup.sh が記録したフォルダを使う)。
+
+CONF="$HOME/Library/Application Support/MeteorDetector/project_path"
+HERE="$(cd "$(dirname "$0")/../../.." && pwd)"   # .app が置かれているフォルダ
+if [ -f "$HERE/pyproject.toml" ]; then
+  PROJECT="$HERE"
+elif [ -f "$CONF" ]; then
+  PROJECT="$(cat "$CONF")"
+else
+  PROJECT="$HERE"
+fi
+
+LOG="$HOME/Library/Logs/MeteorDetector.log"
+mkdir -p "$(dirname "$LOG")"
+
+# Finder から起動したアプリはターミナルの PATH を引き継がないので、uv と ffmpeg の場所を足す
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+fail() {
+  /usr/bin/osascript -e "display alert \"Meteor Detector を起動できません\" message \"$1\n\n詳しくは ~/Library/Logs/MeteorDetector.log を見てください。\" as critical" >/dev/null 2>&1
+  exit 1
+}
+
+[ -f "$PROJECT/pyproject.toml" ] || fail "meteor-detector のフォルダが見つかりません。meteor-detector フォルダで setup.sh を一度実行してください。"
+if [ ! -x "$PROJECT/.venv/bin/python" ] && ! command -v uv >/dev/null 2>&1; then
+  fail "uv が見つかりません。ターミナルで setup.sh を一度実行してください。"
+fi
+
+cd "$PROJECT" || fail "フォルダに入れません: $PROJECT"
+echo "---- $(date '+%Y-%m-%d %H:%M:%S') 起動" >>"$LOG"
+if [ ! -x "$PROJECT/.venv/bin/python" ]; then  # 初回: 必要なものを入れる
+  uv sync >>"$LOG" 2>&1 || fail "準備(uv sync)に失敗しました。"
+fi
+# このプロセスのまま Python に切り替える(Dock にアイコンが1つだけ出るように)
+exec "$PROJECT/.venv/bin/python" -m meteor_detector.gui "$@" >>"$LOG" 2>&1

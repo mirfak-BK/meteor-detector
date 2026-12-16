@@ -72,6 +72,7 @@ class DetectParams:
     track_tol: float = 80.0     # px。軌跡の予測位置からの許容ずれ
     track_min: int = 3          # この個数以上つながった軌跡を航空機/衛星とみなす
     mask: Path | None = None    # 白=解析対象, 黒=除外 のマスク画像
+    local_noise: bool = True    # 場所ごとのノイズに合わせて閾値を上げる(周辺の補正でノイズが多い隅など)
 
 
 def _prep(frame: np.ndarray, p: DetectParams) -> np.ndarray:
@@ -83,13 +84,19 @@ def _prep(frame: np.ndarray, p: DetectParams) -> np.ndarray:
     return g
 
 
-def detect_lines(diff: np.ndarray, p: DetectParams,
-                 floor: float = 8.0) -> list[tuple[int, int, int, int]]:
-    """増光差分から直線状の光跡を探す。floor は閾値の下限(OpenCV のグレー尺度で 8)。"""
+def detect_lines(diff: np.ndarray, p: DetectParams, floor: float = 8.0,
+                 noise_factor: np.ndarray | None = None) -> list[tuple[int, int, int, int]]:
+    """増光差分から直線状の光跡を探す。floor は閾値の下限(OpenCV のグレー尺度で 8)。
+
+    noise_factor … 場所ごとの閾値の倍率(diff と同じ大きさ、1 以上)。ノイズの多い場所ほど大きい。
+    """
     med = float(np.median(diff))
     mad = float(np.median(np.abs(diff - med))) * 1.4826 + 1e-3
     thr = max(med + p.sigma * mad, floor)
-    _, binary = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
+    if noise_factor is None:
+        _, binary = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
+    else:
+        binary = cv2.compare(diff.astype(np.float32), noise_factor * np.float32(thr), cv2.CMP_GT)
     binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     if cv2.countNonZero(binary) == 0:
         return []
@@ -100,6 +107,49 @@ def detect_lines(diff: np.ndarray, p: DetectParams,
         return []
     # OpenCV のバージョンにより (N,1,4) / (N,4) が返るため正規化
     return [tuple(int(v) for v in ln) for ln in np.asarray(lines).reshape(-1, 4)]
+
+
+class NoiseMap:
+    """場所ごとのノイズの大きさを、フレーム間の差から少しずつ学ぶ(画面を 32×18 に区切る)。
+
+    レンズの周辺光量補正(シェーディング補正)などで画面の隅だけ明るさを持ち上げた動画は、
+    隅のノイズが中央より大きく、同じ閾値では隅に誤検出が集中する。そこでノイズが画面の
+    典型的な大きさより大きい区画ほど閾値を上げる(中央と同じくらいの区画は今まで通り)。
+    流星が一瞬通っても学んだ値はほとんど動かないよう、ゆっくり平均し、大きな差は頭打ちにする。
+    """
+
+    GRID = (32, 18)
+    RATE = 0.05     # 1 フレームで学ぶ割合
+    MAX_FACTOR = 4.0
+
+    def __init__(self, mask: np.ndarray | None, cap: float):
+        self.mask = mask
+        self.cap = cap
+        self.level: np.ndarray | None = None
+        self.valid: np.ndarray | None = None
+
+    def update(self, cur: np.ndarray, prev: np.ndarray) -> np.ndarray:
+        """差を学び、diff と同じ大きさの閾値の倍率(1 以上)を返す。"""
+        h, w = cur.shape
+        d = np.minimum(cv2.absdiff(cur, prev), self.cap).astype(np.float32)
+        gw, gh = self.GRID
+        if self.mask is not None:
+            if self.valid is None:  # 半分以上が調べる範囲の区画だけで「典型的な大きさ」を決める
+                cover = cv2.resize(self.mask.astype(np.float32) / 255, (gw, gh),
+                                   interpolation=cv2.INTER_AREA)
+                self.valid = cover > 0.5
+            d[self.mask == 0] = 0
+        tile = cv2.resize(d, (gw, gh), interpolation=cv2.INTER_AREA)
+        if self.mask is not None:
+            cover = cv2.resize((self.mask > 0).astype(np.float32), (gw, gh),
+                               interpolation=cv2.INTER_AREA)
+            tile = np.where(cover > 0, tile / np.maximum(cover, 1e-3), 0)
+        self.level = tile if self.level is None else (
+            self.level * (1 - self.RATE) + tile * self.RATE)
+        ref = self.level[self.valid] if self.valid is not None and self.valid.any() else self.level
+        typical = float(np.median(ref)) + 1e-3
+        f = np.clip(self.level / typical, 1.0, self.MAX_FACTOR).astype(np.float32)
+        return cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
 DECODERS = ("auto", "ffmpeg", "opencv")
@@ -119,14 +169,23 @@ def detect(video: Path, params: DetectParams | None = None,
            progress: ProgressFn | None = None, cancel: CancelFn | None = None,
            checkpoint: Path | None = None, resume: bool = True,
            workers: int = 1, decoder: str = "auto", hwaccel: str = "auto",
+           on_count: Callable[[int], None] | None = None,
            ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
     """(流星, 除外された候補) を返す。checkpoint を渡すと途中経過を保存・再開する。
 
     workers … 並列数(0 で自動)。decoder … auto/ffmpeg/opencv。hwaccel … auto/videotoolbox/none。
+    on_count … 区間(約 CHUNK_SEC 秒)を調べ終わるたびに、その時点の流星の数を知らせる。
+    まだ調べていない区間をまたぐ流星や航空機の判定は最後に確定するので、途中の数は目安。
     """
     p = params or DetectParams()
+
+    def on_hits(hits: list[LineHit], fps: float) -> None:
+        if on_count is not None:
+            on_count(len(classify(group_hits(hits, fps, p), p)[0]))
+
     hits, fps = detect_hits(video, p, start, end, progress, cancel, checkpoint, resume,
-                            workers=workers, decoder=decoder, hwaccel=hwaccel)
+                            workers=workers, decoder=decoder, hwaccel=hwaccel,
+                            on_hits=on_hits if on_count is not None else None)
     return classify(group_hits(hits, fps, p), p)
 
 
@@ -157,10 +216,9 @@ def scan_range(video: Path, p: DetectParams, read_from: int, end: int, *,
     inv = 1.0 / p.scale
     mask = None
     if p.mask is not None:
-        m = cv2.imread(str(p.mask), cv2.IMREAD_GRAYSCALE)
-        if m is None:
-            raise RuntimeError(f"マスクを読めません: {p.mask}")
-        mask = cv2.resize(m, (w, h))
+        from .mask import load as load_mask
+
+        mask = load_mask(p.mask, w, h)  # 255 = 調べる, 0 = 除外(地上風景など)
     if _use_ffmpeg(decoder):
         frames = iter_gray_frames(video, w, h, read_from, end, hwaccel, info.fps)
         floor, bscale = 8.0 / gain, gain
@@ -171,6 +229,7 @@ def scan_range(video: Path, p: DetectParams, read_from: int, end: int, *,
     hits: list[LineHit] = []
     prev = None
     pending = 0
+    noise = NoiseMap(mask, cap=3 * floor) if p.local_noise else None
     try:
         for idx, gray in frames:
             if cancel is not None and cancel():
@@ -180,7 +239,8 @@ def scan_range(video: Path, p: DetectParams, read_from: int, end: int, *,
                 diff = cv2.subtract(cur, prev)  # 増光した画素のみ残る
                 if mask is not None:
                     diff = cv2.bitwise_and(diff, mask)
-                for x1, y1, x2, y2 in detect_lines(diff, p, floor):
+                factor = noise.update(cur, prev) if noise is not None else None
+                for x1, y1, x2, y2 in detect_lines(diff, p, floor, factor):
                     X1, Y1, X2, Y2 = (int(v * inv) for v in (x1, y1, x2, y2))
                     length = math.hypot(X2 - X1, Y2 - Y1)
                     if length < p.min_line:
@@ -235,6 +295,7 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = 
                 progress: ProgressFn | None = None, cancel: CancelFn | None = None,
                 checkpoint: Path | None = None, resume: bool = True, *,
                 workers: int = 1, decoder: str = "auto", hwaccel: str = "auto",
+                on_hits: Callable[[list[LineHit], float], None] | None = None,
                 ) -> tuple[list[LineHit], float]:
     """フレームごとの線分検出(重い処理)。progress 未指定ならコンソールに進捗表示。
 
@@ -275,6 +336,15 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = 
     def all_hits() -> list[LineHit]:
         return sorted((h for cs in sorted(done) for h in done[cs]), key=lambda h: h.frame)
 
+    def chunk_done() -> None:
+        """区間が終わるたび: 途中経過を保存し、その時点の線分を知らせる。"""
+        save()
+        if on_hits is not None:
+            on_hits(all_hits(), info.fps)
+
+    if on_hits is not None and done:  # 続きからのときは、前回までの分をまず知らせる
+        on_hits(all_hits(), info.fps)
+
     def read_from(cs: int) -> int:
         return cs - 1 if cs > start else cs  # 区間の先頭は直前のフレームとの差分から
 
@@ -288,10 +358,10 @@ def detect_hits(video: Path, p: DetectParams, start: int = 0, end: int | None = 
                     report(base + n_run)
                 done[cs] = scan_range(video, p, read_from(cs), ce, decoder=dec, hwaccel=hwaccel,
                                       gain=gain, cancel=cancel, on_frames=on_frames)
-                save()
+                chunk_done()
         else:
             _run_parallel(video, p, todo, read_from, workers, dec, hwaccel, gain, done,
-                          save, lambda n: report(base + n), cancel)
+                          chunk_done, lambda n: report(base + n), cancel)
     except (DetectionCancelled, KeyboardInterrupt) as e:
         save()
         if bar is not None:
@@ -350,16 +420,33 @@ def _center(h: LineHit) -> tuple[float, float]:
     return (h.x1 + h.x2) / 2, (h.y1 + h.y2) / 2
 
 
+def _point_seg_dist(px: float, py: float, h: LineHit) -> float:
+    dx, dy = h.x2 - h.x1, h.y2 - h.y1
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((px - h.x1) * dx + (py - h.y1) * dy) / L2))
+    return math.hypot(px - (h.x1 + t * dx), py - (h.y1 + t * dy))
+
+
+def _seg_dist(a: LineHit, b: LineHit) -> float:
+    """2つの線分のいちばん近いところの距離(端点から相手の線分までの最短)。"""
+    return min(_point_seg_dist(a.x1, a.y1, b), _point_seg_dist(a.x2, a.y2, b),
+               _point_seg_dist(b.x1, b.y1, a), _point_seg_dist(b.x2, b.y2, a))
+
+
 def group_hits(hits: list[LineHit], fps: float, p: DetectParams) -> list[MeteorEvent]:
+    """時間的に近く(join_frames 以内)、位置も近い(線分どうしの最短距離が join_dist 以内)
+    検出線分を1つの流星候補にまとめる。
+
+    線分の中心どうしではなく線分どうしの最短距離で比べる。速い流星は1フレームで長く進み、
+    直前に見つかった線分が短い断片だと中心が離れてしまい、1つの流星が分かれていたため。
+    """
     groups: list[list[LineHit]] = []
     for h in sorted(hits, key=lambda h: h.frame):
-        cx, cy = _center(h)
         for g in reversed(groups):
-            last = g[-1]
-            if h.frame - last.frame > p.join_frames:
+            if h.frame - g[-1].frame > p.join_frames:
                 continue
-            lx, ly = _center(last)
-            if math.hypot(cx - lx, cy - ly) <= p.join_dist + last.length / 2:
+            recent = [x for x in g if h.frame - x.frame <= p.join_frames]
+            if any(_seg_dist(h, x) <= p.join_dist for x in recent):
                 g.append(h)
                 break
         else:

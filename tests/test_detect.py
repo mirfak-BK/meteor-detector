@@ -357,3 +357,332 @@ def test_speed_config_drives_auto_settings(tmp_path, monkeypatch):
     assert V.hwaccel_args("videotoolbox_gpu")[-1] == "videotoolbox_vld"
     monkeypatch.setattr(sys, "platform", "linux")
     assert V.resolve_hwaccel("videotoolbox") == "none"          # Mac 以外はソフトウェア
+
+
+def _train_video(path, train_sec=0.0, sky_ramp=0.0, cloud=False, planet=False,
+                 n=300, w=640, h=360, fps=30):
+    """流星(フレーム60〜65)の後に、train_sec 秒かけて消える痕が残る合成動画。
+
+    cloud: 流星の後、薄雲(ぼんやり明るい塊)が通り道の上をだんだん濃くなりながら流れる。
+    planet: 通り道の上に、明るさが揺らぐ(またたく)明るい星がある。
+    """
+    import cv2
+
+    rng = np.random.default_rng(1)
+    stars = np.zeros((h, w), np.float32)
+    for _ in range(200):
+        cv2.circle(stars, (int(rng.integers(w)), int(rng.integers(h))), 1, 180, -1)
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (w, h))
+    trail = np.zeros((h, w), np.float32)
+    for i in range(n):
+        f = stars + 20 + rng.normal(0, 3, (h, w)).astype(np.float32)
+        f += sky_ramp * max(0, i - 66) / fps
+        if cloud and i > 66:  # 通り道に沿った細長い薄雲が流れてきて、だんだん濃くなる
+            yy, xx = np.mgrid[0:h, 0:w]
+            dist = np.abs(-0.5 * (xx - 100) + (yy - 80)) / 1.118
+            amp = min(20.0, max(0.0, (i - 81) / fps * 8))
+            wave = 0.6 + 0.4 * np.sin((xx - (i - 66) * 3) / 40.0)
+            f += (amp * wave * np.exp(-((dist / 10.0) ** 2))).astype(np.float32)
+        if planet:
+            cv2.circle(f, (250, 155), 4, float(200 + rng.normal(0, 25)), -1)
+        if 60 <= i <= 65:
+            k = i - 60
+            x0, y0 = 100 + k * 60, 80 + k * 30
+            cv2.line(f, (x0, y0), (x0 + 60, y0 + 30), 230, 2)
+            cv2.line(trail, (x0, y0), (x0 + 60, y0 + 30), 1.0, 5)
+        if i > 65 and train_sec > 0:
+            f += cv2.GaussianBlur(trail, (0, 0), 3) * 60 * max(0.0, 1 - (i - 66) / (train_sec * fps))
+        vw.write(cv2.cvtColor(np.clip(f, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR))
+    vw.release()
+
+
+def test_train_measured_and_post_extended(tmp_path):
+    from meteor_detector.detect import detect
+    from meteor_detector.train import effective_post, measure_train
+
+    results = {}
+    for name, kw in (("train", {"train_sec": 4.0}), ("none", {}), ("sky", {"sky_ramp": 8.0}),
+                     ("cloud", {"cloud": True}), ("planet", {"planet": True})):
+        v = tmp_path / f"{name}.avi"
+        _train_video(v, **kw)
+        (ev,) = detect(v, DetectParams(scale=1.0), decoder="opencv",
+                       progress=lambda a, b: None)[0]
+        results[name] = (v, ev, measure_train(v, ev, decoder="opencv"))
+    assert results["train"][2] == pytest.approx(4.0, abs=0.6)   # 4 秒かけて消える痕
+    assert results["none"][2] == 0.0 and results["sky"][2] == 0.0  # 痕なし・空全体の変化では延ばさない
+    assert results["cloud"][2] <= 0.5     # 薄雲が流れてきても痕とみなさない(0.5 秒以下は延長しない)
+    assert results["planet"][2] <= 0.5    # 通り道の上の明るい星のまたたきも痕とみなさない
+    v, ev, tr = results["train"]
+    ev.train_sec = tr
+    assert effective_post(ev, 1.0, {"margin": 1.0, "max_sec": 60}, v) == pytest.approx(tr + 1.0)
+    assert effective_post(ev, 1.0, None, v) == 1.0
+    ev.post_override = 8.0                                        # 流星ごとの指定が最優先
+    assert effective_post(ev, 1.0, {"margin": 1.0, "max_sec": 60}, v) == 8.0
+    v0, ev0, _ = results["none"]
+    ev0.train_sec = 0.0
+    assert effective_post(ev0, 1.0, {"margin": 1.0, "max_sec": 60}, v0) == 1.0
+
+
+def test_digest_segments_in_folder_uses_all_meteors_in_number_order(tmp_path):
+    from meteor_detector.extract import digest_segments_in
+
+    v = tmp_path / "C0085.MP4"
+    for name in ("C0085_meteor010.mp4", "C0085_meteor002.mp4", "C0085_meteor002_combined.mp4",
+                 "C0085_meteor010_combined.mp4", "C0085_meteor003.part.mp4",
+                 "C0085_all_meteors.mp4", "C0099_meteor001.mp4"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [f.name for f in digest_segments_in(tmp_path, v, False)] == [
+        "C0085_meteor002.mp4", "C0085_meteor010.mp4"]
+    assert [f.name for f in digest_segments_in(tmp_path, v, True)] == [
+        "C0085_meteor002_combined.mp4", "C0085_meteor010_combined.mp4"]
+
+
+def test_fast_meteor_not_split_when_last_segment_is_short():
+    """実例 (C0088 01:14:40): 速い流星で、直前の線分が短い断片でも1つの流星にまとまる。"""
+    from meteor_detector.detect import classify, group_hits
+    from meteor_detector.models import LineHit
+
+    rows = [(14552, 2030, 704, 2108, 596), (14554, 2114, 590, 2196, 478),
+            (14556, 2202, 470, 2288, 356), (14558, 2296, 350, 2386, 226),
+            (14558, 2294, 348, 2344, 280),            # 最後に見つかったのが短い断片
+            (14560, 2394, 214, 2490, 90), (14562, 2506, 70, 2554, 2)]
+    hits = [LineHit(f, x1, y1, x2, y2, float(np.hypot(x2 - x1, y2 - y1)), 20.0)
+            for f, x1, y1, x2, y2 in rows]
+    p = DetectParams()
+    events = group_hits(hits, 23.976, p)
+    assert len(events) == 1
+    meteors, rejected = classify(events, p)
+    assert [(e.start_frame, e.end_frame) for e in meteors] == [(14552, 14562)] and not rejected
+
+
+def test_old_train_measurement_is_discarded_on_load(tmp_path):
+    """測り方を変えた後は、古い JSON の流星痕の長さを捨てて測り直す。"""
+    import json
+
+    from meteor_detector.models import MeteorEvent, load_events, save_events
+
+    ev = MeteorEvent(1, 10, 15, 30.0, (0, 0, 10, 10), 200.0, train_sec=6.0)
+    p = tmp_path / "x_events.json"
+    save_events([ev], p, "x.mp4")
+    assert load_events(p)[1][0].train_sec == 6.0            # 今の測り方なら再利用
+    data = json.loads(p.read_text(encoding="utf-8"))
+    del data["train_method"]                                  # 以前の版で保存した JSON
+    p.write_text(json.dumps(data), encoding="utf-8")
+    assert load_events(p)[1][0].train_sec is None
+
+
+def test_selected_digest_uses_only_given_numbers(tmp_path):
+    """チェックした流星だけをつなげる: 指定した番号の動画だけを番号順に選ぶ。"""
+    from meteor_detector.extract import selected_digest_path, selected_segments
+
+    v = tmp_path / "C0088.MP4"
+    for name in ("C0088_meteor053.mp4", "C0088_meteor053_combined.mp4", "C0088_meteor071.mp4",
+                 "C0088_meteor085.mp4"):
+        (tmp_path / name).write_bytes(b"x")
+    segs, missing = selected_segments(tmp_path, v, [71, 53, 99], True)
+    assert [f.name for f in segs] == ["C0088_meteor053_combined.mp4", "C0088_meteor071.mp4"]
+    assert missing == [99]
+    segs, _ = selected_segments(tmp_path, v, [53], False)
+    assert [f.name for f in segs] == ["C0088_meteor053.mp4"]
+    assert selected_digest_path(tmp_path, v, "bright").name == "C0088_bright.mp4"
+    assert selected_digest_path(tmp_path, v, " a/b ").name == "C0088_a_b.mp4"
+    assert selected_digest_path(tmp_path, v, "").name == "C0088_selected.mp4"
+
+
+def test_timestamp_moves_away_from_meteor():
+    """流星が下部中央を通るときは、時刻を重ならない位置へ移す。"""
+    from meteor_detector import stamp
+
+    w, h, text = 3840, 2160, "2026-12-13 02:12:04.08 JST"
+    far = stamp.avoid_points((500, 300, 200, 100), [(500, 300, 700, 400)],
+                             ((500, 300), (700, 400)), w, h)
+    assert stamp.choose_position(text, w, h, far) == "bottom"            # 重ならなければ下部中央
+    near = stamp.avoid_points((1700, 1900, 400, 200), [(1700, 1900, 2100, 2100)],
+                              ((1700, 1900), (2100, 2100)), w, h)
+    assert stamp.choose_position(text, w, h, near) == "bottom-left"
+    wide = stamp.avoid_points((0, 2000, 3840, 100), [(0, 2050, 3840, 2060)], None, w, h)
+    assert stamp.choose_position(text, w, h, wide) == "top"              # 下を横切るなら上へ
+    # 枠(楕円)も避ける: 流星自体は離れていても、枠が下部中央にかかれば移す
+    ring = stamp.avoid_points((1800, 1880, 240, 60), [(1800, 1880, 2040, 1940)],
+                              ((1800, 1880), (2040, 1940)), w, h, {"shape": "ellipse"})
+    plain = stamp.avoid_points((1800, 1880, 240, 60), [(1800, 1880, 2040, 1940)],
+                               ((1800, 1880), (2040, 1940)), w, h)
+    assert stamp.choose_position(text, w, h, plain) == "bottom"
+    assert stamp.choose_position(text, w, h, ring) != "bottom"
+    for pos in stamp.POSITIONS:                                         # どの位置でも画面内に描ける
+        s = stamp.render(text, w, h, stamp.find_font(), pos)
+        assert 0 <= s.x0 and s.x0 + s.text.shape[1] <= w and s.y0 + s.text.shape[0] <= h
+
+
+def test_cli_extract_does_not_overwrite_silently(tmp_path):
+    """meteor extract: 同じ名前のファイルがあれば止まる。--overwrite なら前のファイルを残して作り直す。"""
+    from click.testing import CliRunner
+
+    from meteor_detector.cli import main
+
+    v = tmp_path / "C0001.avi"
+    make_video(v)
+    js = tmp_path / "ev.json"
+    r = CliRunner().invoke(main, ["detect", str(v), "-o", str(js), "--scale", "1.0",
+                                  "--decoder", "opencv"])
+    assert r.exit_code == 0, r.output
+    out = tmp_path / "out"
+    args = ["extract", str(js), "-o", str(out), "--no-still", "--no-timestamp", "--no-audio"]
+    assert CliRunner().invoke(main, args).exit_code == 0
+    clip = next(out.glob("C0001_meteor*.mp4"))
+    clip.write_bytes(b"edited by hand")
+    r = CliRunner().invoke(main, args)
+    assert r.exit_code != 0 and "--overwrite" in r.output
+    assert clip.read_bytes() == b"edited by hand"                   # 触らない
+    assert CliRunner().invoke(main, [*args, "--skip-existing"]).exit_code == 0
+    assert clip.read_bytes() == b"edited by hand"
+    assert CliRunner().invoke(main, [*args, "--overwrite"]).exit_code == 0
+    assert (out / "上書き前" / clip.name).read_bytes() == b"edited by hand"
+    assert clip.stat().st_size > 100                                 # 作り直した
+    # 検出し直しても、前の検出結果(手で直したかもしれない)は残す
+    r = CliRunner().invoke(main, ["detect", str(v), "-o", str(js), "--scale", "1.0",
+                                  "--decoder", "opencv"])
+    assert r.exit_code == 0 and (tmp_path / "上書き前" / "ev.json").is_file()
+
+
+def test_digest_is_in_time_order(tmp_path):
+    """除外から後でチェックした流星は番号が最後になるが、つなげた動画では時刻順に並ぶ。"""
+    import json
+
+    from meteor_detector.extract import digest_segments_in, selected_segments
+
+    v = tmp_path / "C0085.MP4"
+    for i in (1, 2, 3):
+        (tmp_path / f"C0085_meteor{i:03d}.mp4").write_bytes(b"x")
+    (tmp_path / "C0085_events.json").write_text(json.dumps({
+        "events": [{"export_id": 1, "start_frame": 100}, {"export_id": 2, "start_frame": 900},
+                   {"export_id": 3, "start_frame": 500}],  # 3 は除外から後で加えた流星
+        "rejected": []}), encoding="utf-8")
+    assert [f.name[-7:-4] for f in digest_segments_in(tmp_path, v, False)] == ["001", "003", "002"]
+    segs, _ = selected_segments(tmp_path, v, [2, 3], False)
+    assert [f.name[-7:-4] for f in segs] == ["003", "002"]
+    (tmp_path / "C0085_events.json").unlink()                   # JSON が無ければ番号順
+    assert [f.name[-7:-4] for f in digest_segments_in(tmp_path, v, False)] == ["001", "002", "003"]
+
+
+def _clip(path, size="320x180", rate=24, audio=True, sec=1.0, color="black"):
+    import subprocess
+
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+           "-i", f"color=c={color}:s={size}:r={rate}:d={sec}"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", f"sine=f=440:d={sec}", "-c:a", "aac"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-shortest", str(path)]
+    subprocess.run(cmd, check=True)
+    return path
+
+
+def test_join_any_videos(tmp_path):
+    """好きな動画をつなげる: 同じ形式ならそのまま、違う形式が混ざればそろえてからつなげる。"""
+    from meteor_detector.join import join_videos, stream_info
+
+    a = _clip(tmp_path / "a.mp4")
+    b = _clip(tmp_path / "b.mp4", color="white")
+    out, re_ = join_videos([a, b, a], tmp_path / "same.mp4")
+    assert not re_ and abs(stream_info(out).duration - 3.0) < 0.3
+    c = _clip(tmp_path / "c.mp4", size="640x360", rate=30, audio=False)   # 大きさ・fps・音声が違う
+    out, re_ = join_videos([a, c, b], tmp_path / "mixed.mp4")
+    info = stream_info(out)
+    assert re_ and (info.width, info.height) == (640, 360) and info.audio_sig is not None
+    assert info.fps == 24                                              # 多い方(a, b)のフレームレート
+    assert abs(info.duration - 3.0) < 0.4
+    assert not list(tmp_path.glob(".meteor_join_*"))                   # 作業用フォルダは残さない
+    out, re_ = join_videos([a, b], tmp_path / "mute.mp4", audio=False)  # 音声を削除
+    assert not re_ and stream_info(out).audio_sig is None
+    out, re_ = join_videos([a, c], tmp_path / "mute2.mp4", audio=False)
+    assert re_ and stream_info(out).audio_sig is None
+    with pytest.raises(ValueError):
+        join_videos([a, b], a)                                         # 元の動画には保存しない
+
+
+def test_clip_time_and_sort(tmp_path):
+    """書き出した流星の動画は、別の動画・別の夜のものでも撮影時刻順に並べられる。"""
+    import json
+
+    from meteor_detector.join import clip_time, sort_by_time
+
+    for name, start, frames in (("C0085", "2026-12-12T22:41:22+09:00", {1: 2400, 2: 240}),
+                                ("C0088", "2026-12-13T01:04:34+09:00", {7: 24})):
+        d = tmp_path / name
+        d.mkdir()
+        evs = []
+        for n, f in frames.items():
+            (d / f"{name}_meteor{n:03d}.mp4").write_bytes(b"x")
+            evs.append({"export_id": n, "start_frame": f, "fps": 24.0})
+        (d / f"{name}_events.json").write_text(json.dumps(
+            {"recording_start": start, "clock_offset": -28.0, "events": evs, "rejected": []}),
+            encoding="utf-8")
+    t = clip_time(tmp_path / "C0085" / "C0085_meteor001.mp4")
+    assert t.strftime("%H:%M:%S") == "22:43:02"        # 補正済みの録画開始 22:41:22 + 100 秒
+    other = tmp_path / "other.mp4"
+    other.write_bytes(b"x")
+    files = [tmp_path / "C0088" / "C0088_meteor007.mp4", other,
+             tmp_path / "C0085" / "C0085_meteor001.mp4", tmp_path / "C0085" / "C0085_meteor002.mp4"]
+    assert [f.name for f in sort_by_time(files)] == [
+        "C0085_meteor002.mp4", "C0085_meteor001.mp4", "C0088_meteor007.mp4", "other.mp4"]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_live_count_during_detection(tmp_path, monkeypatch, workers):
+    """検出中、区間を調べ終わるたびにその時点の流星の数を知らせる。最後の数は結果と一致する。"""
+    from meteor_detector import detect as D
+
+    v = tmp_path / "v.avi"
+    make_video(v)
+    monkeypatch.setattr(D, "CHUNK_SEC", 1.0)        # 区間を短くして、途中の知らせを何度か出す
+    counts = []
+    meteors, _ = D.detect(v, D.DetectParams(scale=1.0), progress=lambda a, b: None,
+                          workers=workers, decoder="opencv", on_count=counts.append)
+    assert len(counts) >= 2
+    assert counts[-1] == len(meteors) >= 1
+
+
+def test_mask_excludes_ground(tmp_path):
+    """マスクで塗った範囲(黒)は流星を探さない。描き直したら検出の途中経過は使わない。"""
+    from meteor_detector import checkpoint
+    from meteor_detector.mask import load, masked_fraction, save
+
+    v = tmp_path / "v.avi"
+    make_video(v)
+    keep = np.full((180, 320), 255, np.uint8)          # 動画より小さくてよい
+    keep[150:, :] = 0                                  # 画面の下の方(地上)だけ除外
+    m = save(tmp_path / "マスク" / "mask.png", keep)
+    events, _ = detect(v, DetectParams(scale=1.0, mask=m))
+    assert len(events) == 1                            # 流星は空の側なので見つかる
+    sig1 = checkpoint.params_dict(DetectParams(mask=m))["mask_sig"]
+    keep[30:, :] = 0                                   # 流星の通り道まで塗る
+    save(m, keep)
+    assert len(detect(v, DetectParams(scale=1.0, mask=m))[0]) == 0
+    assert checkpoint.params_dict(DetectParams(mask=m))["mask_sig"] != sig1
+    k = load(m, 640, 360)
+    assert k.shape == (360, 640) and set(np.unique(k)) <= {0, 255}
+    assert masked_fraction(events[0], k, 640, 360) == 1.0
+    assert masked_fraction(events[0], np.full((360, 640), 255, np.uint8), 640, 360) == 0.0
+
+
+def test_local_noise_suppresses_noisy_corner(tmp_path):
+    """画面の隅だけノイズが多い動画(周辺光量補正など)でも、隅に誤検出を出さず、流星は見つける。"""
+    v = tmp_path / "corner.avi"
+    rng = np.random.default_rng(1)
+    w, h = 640, 360
+    vw = cv2.VideoWriter(str(v), cv2.VideoWriter_fourcc(*"MJPG"), 30, (w, h))
+    for i in range(90):
+        f = rng.normal(20, 2, (h, w))
+        f[:120, 480:] += rng.normal(0, 9, (120, 160))         # 右上の隅だけノイズが大きい
+        f[:120, 480:] += np.repeat(rng.normal(0, 6, (120, 1)), 160, 1)  # 横すじのノイズも
+        if 50 <= i < 55:                                      # 中央付近の流星
+            k = i - 50
+            cv2.line(f, (150 + k * 40, 150 + k * 20), (190 + k * 40, 170 + k * 20), 200, 2)
+        vw.write(cv2.cvtColor(np.clip(f, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR))
+    vw.release()
+    old, old_rej = detect(v, DetectParams(scale=1.0, local_noise=False))
+    new, new_rej = detect(v, DetectParams(scale=1.0))
+    corner = [e for e in new + new_rej if e.bbox[0] >= 470 and e.bbox[1] < 130]
+    assert len(old + old_rej) > len(new + new_rej)           # 従来は隅に候補が出る
+    assert not corner
+    assert len(new) == 1 and 45 <= new[0].start_frame <= 52

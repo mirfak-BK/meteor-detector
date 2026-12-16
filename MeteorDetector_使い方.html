@@ -122,6 +122,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
     <li><a href="#box">流星を囲む枠</a></li>
     <li><a href="#clock">撮影時刻と時計の補正</a></li>
     <li><a href="#batch">一括処理(SDカード)</a></li>
+    <li><a href="#join">好きな動画をつなげる</a></li>
     <li><a href="#resume">中断と再開</a></li>
     <li><a href="#speed">速さの設定</a></li>
     <li><a href="#files">出力されるファイル</a></li>
@@ -142,7 +143,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
   <li><b>動画クリップ</b> — 流星の前後(既定は1秒ずつ)を切り出した MP4。</li>
   <li><b>静止画</b> — 流星が写っているフレームを比較明合成した1枚(16bit TIFF / PNG / JPEG)。</li>
   <li><b>まとめ動画</b> — 静止画を数秒見せてから動画を続ける1本。流星の場所を楕円や四角で囲めます。</li>
-  <li><b>撮影時刻の表示</b> — カメラの XML(例 <code>C0085M01.XML</code>)から撮影時刻を読み、画面下部に 1/100 秒単位で表示。カメラ時計のずれも補正できます。</li>
+  <li><b>撮影時刻の表示</b> — カメラの XML(例 <code>C0085M01.XML</code>)から撮影時刻を読み、画面下部に 1/100 秒単位で表示(流星と重なるときは左下・右下・上部など重ならない位置へ移します)。カメラ時計のずれも補正できます。</li>
   <li><b>一括処理</b> — SDカードのフォルダなど、複数の動画を確認なしでまとめて処理。</li>
   <li><b>中断と再開</b> — 途中で止めても、続きから再開できます。</li>
 </ul>
@@ -152,7 +153,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <section id="setup">
 <h2>セットアップ(初回のみ)</h2>
 <p>ターミナルでプロジェクトフォルダに移動し、セットアップスクリプトを実行します。Homebrew で <code>uv</code> と <code>ffmpeg</code> を入れ、Python の実行環境を作ります。</p>
-<div class="cmd"><pre>cd ~/Documents/"Claud Code"/meteor-detector
+<div class="cmd"><pre>cd meteor-detector      # ダウンロード(git clone)したフォルダ
 ./setup.sh</pre></div>
 <p>続けて、お使いの Mac でいちばん速い読み込み設定を測っておくと、以後の検出が自動でその設定になります(数分かかります)。</p>
 <div class="cmd"><pre>uv run meteor bench '/Volumes/…/C0085.MP4' --no-legacy</pre></div>
@@ -163,7 +164,8 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <section id="launch">
 <h2>起動</h2>
 <ul>
-  <li>Finder でプロジェクトフォルダの <b><code>MeteorDetector.command</code></b> をダブルクリック</li>
+  <li>Finder でプロジェクトフォルダの <b><code>MeteorDetector.app</code></b> をダブルクリック(ターミナルは開きません。Dock や「アプリケーション」フォルダへ移しても使えます。初回に警告が出たら右クリック →「開く」)</li>
+  <li>Finder でプロジェクトフォルダの <code>MeteorDetector.command</code> をダブルクリック(ターミナルが開きます)</li>
   <li>または、ターミナルで <code>uv run meteor-gui</code></li>
 </ul>
 <p>設定(感度・書き出しの設定・枠のお気に入りなど)は終了時に保存され、次回もそのまま使えます。</p>
@@ -203,19 +205,36 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><th>項目</th><th>説明</th><th>既定</th></tr>
 <tr><td>開始位置・終了位置</td><td>一部だけ検出するとき。<code>3:00</code>、<code>1:02:03</code>、<code>184.2</code>(秒)の形で入力。空欄なら全体</td><td>全体</td></tr>
 <tr><td>感度 (閾値σ)</td><td>小さいほど暗い流星も拾うが、誤検出も増える</td><td>6.0</td></tr>
-<tr><td>最小の長さ</td><td>これより短い線は無視(元の解像度での px)</td><td>25 px</td></tr>
+<tr><td>最小の長さ (線分)</td><td>1フレームに写る線がこれより短ければ無視(元の解像度での px)</td><td>25 px</td></tr>
+<tr><td>最小の長さ (流星全体)</td><td>流れた範囲全体の長さがこれより短ければ流星にしない(元の解像度での px)</td><td>60 px</td></tr>
+<tr><td>レンズの焦点距離</td><td>「長さを合わせる」で、上の2つ(35mm レンズ基準の 25 px / 60 px)をこの焦点距離に換算します。写る長さは焦点距離に比例するので、例えば 20mm なら 14 px / 34 px、50mm なら 36 px / 86 px。短くすると短いノイズも拾いやすくなるので、誤検出が増えるなら少し長めに</td><td>35 mm</td></tr>
 <tr><td>解析解像度</td><td>1/2(標準)・1/4(高速)・等倍(高精度・低速)</td><td>1/2</td></tr>
 <tr><td>並列数</td><td>同時に解析する数。「自動」は bench の結果</td><td>自動</td></tr>
 <tr><td>読み込み方式</td><td>ソフトウェア/ハードウェア/ハードウェア + GPU で縮小。「自動」は bench の結果</td><td>自動</td></tr>
 <tr><td>飛行機・人工衛星を除外</td><td>点滅しながら移動する光・長く続く光跡を除外</td><td>オン</td></tr>
+<tr><td>場所ごとのノイズ</td><td>画面の場所ごとにノイズの大きさを学び、ノイズの多い所(周辺光量補正で持ち上げた隅など)ほど閾値を上げます。自動で働きます</td><td>自動</td></tr>
+<tr><td>マスク</td><td>地上風景・建物・街灯など、誤検出が出る範囲を塗って検出から除外します(下の「マスク」を参照)。一括処理にも使われます</td><td>なし</td></tr>
 <tr><td>検出後、確認せずにすべて書き出す</td><td>検出が終わり次第、書き出し設定で自動的に書き出す</td><td>オフ</td></tr>
 </table>
-<p>「検出開始」を押すと進み具合と残り時間が表示されます。「中止」でいつでも止められます(<a href="#resume">続きから再開</a>できます)。</p>
+<p>「検出開始」を押すと進み具合と残り時間、その時点で見つかった流星の数が表示されます(流星の数は約30秒分を調べ終わるたびに更新する目安で、最終的な数は検出の完了時に確定します。一括処理では進み具合のバーに表示)。「中止」でいつでも止められます(<a href="#resume">続きから再開</a>できます)。</p>
 
 <h3>③ 確認・取捨</h3>
 <ul>
   <li>一覧で流星を選ぶと、右下に比較明合成の静止画が出ます。「動画」タブでは流星の前後をくり返し再生します。</li>
-  <li>書き出したい流星の「採用」にチェックを付けます(流星と判定したものは最初からチェック済み)。「すべてチェック」「すべて外す」も使えます。</li>
+  <li>書き出したい流星の「採用」にチェックを付けます(流星と判定したものは最初からチェック済み)。「すべてチェック」「すべて外す」「余白を指定した流星だけ」も使えます。</li>
+  <li><b>分かれて検出された流星をまとめる</b> — 1つの流星が途中で暗くなるなどして2つ以上に分かれて検出されたときは、一覧で <span class="kbd">⌘</span> または <span class="kbd">shift</span> を押しながら選び、「選んだ流星を1つにまとめる」を押します。最初から最後までを1つの流星として扱い、早いほうの番号を引き継ぎます。使われなくなった番号の書き出し済みファイルは、確認のうえゴミ箱へ移します。続けて「選んだ流星だけチェック」→「チェックした流星を書き出す」で作り直してください。引き継いだ番号のファイルはまとめる前の一部分だけなので、「作り直さない」がオンでも、上書きの確認で「残す」を選んでも、まとめた流星は必ず作り直します(前のファイルはゴミ箱へ)。アプリを閉じるまでは「まとめを元に戻す」で戻せます。</li>
+  <li><b>一部の流星だけを書き出し直す</b> — 「番号でチェック…」を押して書き出しファイルの番号を入力すると(例 <code>53, 85, 89, 92-94, 129</code>)、その流星だけがチェックされます。または一覧で <span class="kbd">⌘</span> / <span class="kbd">shift</span> を押しながら行をクリックして選び(青く反転した行)、「選んだ流星だけチェック」を押します。チェックボックスにチェックを付けた行ではなく、青く選んだ行が対象です。既にあるファイルを作り直すときは「作り直さない」を外して書き出します(上書きする前に確認が出ます)。</li>
+  <li><b>マスク(地上風景などを検出から除外)</b> — 検出欄の「マスク」の「描く・直す…」を押すと、開いている動画の画面(暗い部分を明るくしたもの)が出ます。地上風景・建物・街灯など、誤検出が出る範囲を赤く塗って「保存して使う」を押すと、次の検出から塗った範囲は調べません。
+    <ul>
+      <li>多角形で塗る: クリックで頂点を置き、ダブルクリック(または return キー)で閉じて塗ります。地平線に沿って塗るのに便利です。esc で描きかけを取り消し</li>
+      <li>ブラシで塗る・消しゴム: ドラッグで塗る/消す。「太さ」で大きさを変えます。⌘Z または「1つ戻す」で戻せます</li>
+      <li>マスクは出力フォルダの「マスク」フォルダに <code>&lt;動画名&gt;_mask.png</code> で保存し、別の動画を開いても使い続けます(同じ場所で撮った夜はそのまま使えます)。撮る場所や向きが変わったら「描く・直す…」で直すか「使わない」。前に作ったマスクは「ファイル…」で選べます。直す前のマスクは「上書き前」フォルダに残ります</li>
+      <li>マスクを保存すると、いまの検出結果のうちマスク内にある候補(通り道の半分以上がマスク内)を一覧で選びます。誤検出なら「選んだ候補を削除」で消せます。「マスク内の候補を選ぶ」でいつでも選べます</li>
+      <li>マスクを変えると、途中で中断した検出は続きからではなく最初から調べ直します</li>
+    </ul></li>
+  <li><b>誤検出を削除する</b> — 地上風景などの誤検出は、一覧で選んで(⌘ / shift で複数可)「選んだ候補を削除」を押すか delete キーで、検出結果から取り除けます。保存済みの検出結果 JSON(開いた JSON、または出力フォルダの <code>&lt;動画名&gt;_events.json</code>)も直します。直す前の JSON は同じフォルダの「上書き前」フォルダに残ります。削除した流星を前に書き出していたら、そのファイルをゴミ箱へ移すか確認します(残すと全流星をつなげた動画に入ります)。</li>
+  <li><b>明るい流星を探す・並べ替える</b> — 一覧の「番号」「長さ」「大きさ」「明るさ」の見出しをクリックすると、その順に並べ替えます(明るさ・長さ・大きさは大きい順から。もう一度クリックで逆順、ほかの見出しで時刻順に戻ります)。「明るさ」は検出したときの流星の線の明るさで、値が大きいほど明るい流星です。明るい流星だけをチェックして「チェックした流星だけを1本の動画につなげる」をオンにして書き出すと、明るい流星だけのまとめ動画ができます。</li>
+  <li><b>一部だけ書き出し直す</b> — チェックした流星だけが書き出されます。「番号」列のファイル番号は一度決まると変わらないので、一部だけ書き出し直しても、ほかの流星のファイルは上書きされません。全流星をつなげた動画は、出力フォルダにある全流星の動画から作り直されます。</li>
   <li><b>「除外された候補も表示」</b>をオンにすると、飛行機・ノイズとして除外されたものも出ます。見落としがあればチェックを入れて書き出せます。</li>
 </ul>
 
@@ -239,11 +258,14 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><td>静止画 → 動画 を1本にまとめた動画</td><td>静止画を「静止画の表示時間」(既定 1 秒)見せてから、流星の動画を続けます(<code>_combined.mp4</code>)。音声は静止画の分だけ遅らせて合わせます</td></tr>
 <tr><td>静止画の流星を囲む</td><td>まとめ動画の静止画で流星を楕円/四角で囲みます。<a href="#box">詳しく</a></td></tr>
 <tr><td>全流星を1本の動画につなげる</td><td>書き出した動画(まとめ動画があればそちら)を時刻順につなげます(<code>_all_meteors.mp4</code>)</td></tr>
+<tr><td>チェックした流星だけを1本の動画につなげる</td><td>明るい流星だけのまとめ動画などに。チェックした流星を時刻順につなげ、<code>&lt;動画名&gt;_&lt;名前&gt;.mp4</code> に保存します(名前の既定は <code>selected</code>。例 <code>bright</code> → <code>C0088_bright.mp4</code>)。書き出し済みの流星は「作り直さない」をオンにしておくと、つなげるだけなのですぐにできます</td></tr>
 <tr><td>音声を削除</td><td>動画を無音で書き出します</td></tr>
-<tr><td>撮影時刻を表示</td><td>動画の画面下部に撮影時刻(例 <code>2026-12-12 22:44:54.23 JST</code>)を1フレームごとに表示。静止画には流星が現れた瞬間の時刻を入れます。XML が無い動画では使えません</td></tr>
+<tr><td>撮影時刻を表示</td><td>動画の画面下部に撮影時刻(例 <code>2026-12-12 22:44:54.23 JST</code>)を1フレームごとに表示。静止画には流星が現れた瞬間の時刻を入れます。流星や枠と重なるときは、下部中央 → 左下 → 右下 → 上部中央 → 左上 → 右上 の順に、重ならない位置へ移します(1つの流星の動画・静止画では同じ位置)。XML が無い動画では使えません</td></tr>
 <tr><td>静止画の形式</td><td>TIFF(16bit)・PNG・JPEG</td></tr>
 <tr><td>前の余白・後の余白</td><td>流星の前後に付ける秒数(既定 1 秒ずつ)</td></tr>
-<tr><td>書き出し済みのファイルは作り直さない</td><td>中断した書き出しを続きから行うときに使います。設定を変えて作り直すときはオフ</td></tr>
+<tr><td>流星痕が見えているあいだ後の余白を延ばす</td><td>明るい流星の後に光(流星痕)が残っていれば、その長さを自動で測り、「痕の長さ + 余裕」まで後の余白を延ばします(余裕の既定 2 秒、上限の既定 60 秒)。痕の無い流星はそのままです。空全体の明るさの変化・薄雲の流れ・通り道の近くの明るい星や惑星(木星など)のまたたきでは延びないようにしています。測り方を改良したときは、以前に測った長さは使わずに書き出し時に測り直します</td></tr>
+<tr><td>流星ごとの後の余白</td><td>一覧の「後の余白」列をダブルクリックすると、その流星だけ秒数を指定できます(空欄で自動に戻る)。書き出し後は測った痕の長さ(例「痕 2.5 秒 → 4.5 秒」)が表示されます</td></tr>
+<tr><td>書き出し済みのファイルは作り直さない</td><td>中断した書き出しを続きから行うときに使います。設定を変えて作り直すときはオフ。オフで、同じ名前のファイルが既にあるときは、書き出す前に一覧を出して確認します:「上書きする」(前のファイルはゴミ箱へ。ゴミ箱が使えないドライブでは出力フォルダの「上書き前」フォルダへ)/「今あるファイルは残す」/「やめる」。チェックした流星をつなげた動画は、同じ名前が既にあって残す場合、<code>_2</code> などを付けた別の名前で作ります</td></tr>
 </table>
 <div class="note"><b>上書きについて</b>同じ出力フォルダに書き出すと、同じ名前のファイルは上書きされます。前の結果を残したいときは出力フォルダを変えてください。</div>
 </section>
@@ -292,6 +314,17 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <div class="warn"><b>SDカードについて</b>SDカードから直接読み込めますが、カードの中(PRIVATE・DCIM など)には書き出しません。書き出しは必ず Mac 側の出力フォルダに行われます。</div>
 </section>
 
+<section id="join">
+<h2>好きな動画をつなげる</h2>
+<p>右上の <b>「動画をつなげる」タブ</b> で、選んだ動画を並べた順に1本につなげます。別の動画・別の夜の流星も混ぜられます。</p>
+<ol class="steps">
+  <li>「動画を追加…」で選ぶか、Finder から動画を一覧へドロップします。いま開いている動画の検出結果でチェックした流星は、「チェックした流星を追加」でまとめて追加できます(「静止画 → 動画」がオンならそちらの動画)</li>
+  <li>並べ替える: 一覧の中でドラッグするか「上へ」「下へ」。「撮影時刻順に並べる」で、このアプリで書き出した流星の動画を撮影時刻(時計補正込み)の順に並べます(時刻の分からない動画は最後)。「外す」で一覧から外します(ファイルは消しません)</li>
+  <li>「保存先」を決めて「つなげる」。音声を入れたくなければ「音声を削除」をオン</li>
+</ol>
+<p>このアプリで同じ設定で書き出した動画どうしなら、再エンコードせずにすぐつながります。大きさ・フレームレート・音声の有無が違う動画が混ざるときは、いちばん大きい画面サイズと、いちばん多いフレームレートにそろえて変換してからつなげます(時間がかかります。音声の無い動画には無音を付けます)。保存先が既にあるときは確認し、上書きする場合は前のファイルをゴミ箱(使えないドライブでは「上書き前」フォルダ)へ移します。</p>
+</section>
+
 <!-- 10 -->
 <section id="resume">
 <h2>中断と再開</h2>
@@ -319,7 +352,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><td>ハードウェア + GPU で縮小</td><td>デコードに加えて縮小も GPU で行う(取り出すデータが約1/4)</td></tr>
 </table>
 <p>最速の組み合わせは Mac の機種や動画によって違うので、<code>meteor bench</code> で測ると、いちばん速い設定が保存され、以後「自動」で使われます。</p>
-<div class="cmd"><pre>uv run meteor bench '/Volumes/2T SSD 01/2026.12.13 ふたご座流星群/C0085.MP4' --no-legacy</pre></div>
+<div class="cmd"><pre>uv run meteor bench '/Volumes/…/C0085.MP4' --no-legacy</pre></div>
 <p class="muted">参考(MacBook Pro・CPU 8コア、4K 23.976p):ハードウェア + GPU で縮小・4並列で 113.7 fps、43分の動画を約9分で検出(従来方式の約8.8倍)。</p>
 </section>
 
@@ -333,10 +366,11 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><td><code>C0085_meteor001.tif</code>(.png/.jpg)</td><td>静止画(比較明合成)</td></tr>
 <tr><td><code>C0085_meteor001_combined.mp4</code></td><td>静止画 → 動画 のまとめ動画</td></tr>
 <tr><td><code>C0085_all_meteors.mp4</code></td><td>全流星をつなげた動画</td></tr>
+<tr><td><code>C0085_selected.mp4</code> など</td><td>チェックした流星だけをつなげた動画(名前は指定したもの)</td></tr>
 <tr><td><code>C0085_events.json</code></td><td>検出結果(流星の時刻・位置・除外された候補・時計補正値)。「検出結果を開く」で読み込めます</td></tr>
 <tr><td><code>C0085_detect_progress.json</code></td><td>検出の途中経過(中断したときだけ。完了すると消えます)</td></tr>
 </table>
-<p>流星の番号(001, 002…)は、書き出した流星を時刻順に並べた番号です。</p>
+<p>流星の番号(001, 002…)は、最初に書き出したときに時刻順に振られ、その後は変わりません(一覧の「番号」列)。あとから追加で書き出した流星には、続きの番号が付きます。</p>
 </section>
 
 <!-- 13 -->
@@ -351,12 +385,19 @@ uv run meteor info '/Volumes/…/C0085.MP4'
 # SDカードの動画をまとめて処理(確認なし)
 uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP
 
+# 流星痕が残る流星は、痕が消えるまで後の余白を延ばす
+uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP --train
+
 # まとめ動画(静止画2秒)+ 楕円の枠 + 全流星を1本に + 無音
 uv run meteor batch /Volumes/Untitled/PRIVATE/M4ROOT/CLIP \
   --combined --still-sec 2 --box --digest --no-audio
 
 # 1本を検出 → 書き出し(一部の範囲だけ)
 uv run meteor run '/Volumes/…/C0085.MP4' --start 170 --end 200
+
+# 好きな動画を撮影時刻順に1本につなげる(別の動画・別の夜のものも可)
+uv run meteor join 'detector/20261212_C0085/C0085_meteor003_combined.mp4' \
+  'detector/20261213_C0088/C0088_meteor053_combined.mp4' --sort-time -o 明るい流星.mp4   # --no-audio で音声なし
 
 # 検出結果を使って設定を変えて書き出し直す
 uv run meteor extract ~/Movies/MeteorDetector/20261212_C0085/C0085_events.json \
@@ -384,7 +425,7 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 <h3>主なオプション</h3>
 <table>
 <tr><th>オプション</th><th>内容</th><th>使えるコマンド</th></tr>
-<tr><td><code>--sigma</code> / <code>--min-line</code> / <code>--scale</code></td><td>感度 / 最小の長さ(px)/ 解析時の縮小率</td><td>detect, run, batch</td></tr>
+<tr><td><code>--sigma</code> / <code>--min-line</code> / <code>--min-extent</code> / <code>--scale</code></td><td>感度 / 最小の長さ(線分、px)/ 最小の長さ(流星全体、px)/ 解析時の縮小率。長さは 35mm レンズ基準(20mm なら 14 / 34)</td><td>detect, run, batch</td></tr>
 <tr><td><code>--start</code> / <code>--end</code></td><td>検出する範囲(秒)</td><td>detect, run</td></tr>
 <tr><td><code>--workers</code> / <code>--hwaccel</code></td><td>並列数(0=自動)/ 読み込み方式(auto・none・videotoolbox・videotoolbox_gpu)</td><td>detect, run, batch</td></tr>
 <tr><td><code>--clock-offset</code></td><td>時計の補正(秒)</td><td>detect, extract, run, batch</td></tr>
@@ -395,8 +436,10 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 <tr><td><code>--combined</code> + <code>--still-sec</code></td><td>まとめ動画と、その静止画の表示時間</td><td>extract, run, batch</td></tr>
 <tr><td><code>--box</code></td><td>枠を付ける。<code>--box-shape ellipse|rect</code>、<code>--box-color "#FFD200"</code>、<code>--box-opacity 0.8</code>、<code>--box-width 0</code>(自動)、<code>--box-on-still</code></td><td>extract, run, batch</td></tr>
 <tr><td><code>--digest</code></td><td>全流星を1本の動画に</td><td>extract, run, batch</td></tr>
+<tr><td><code>--train</code></td><td>流星痕が見えているあいだ後の余白を延ばす。<code>--train-margin 2</code>(余裕・秒)、<code>--train-max 60</code>(上限・秒)</td><td>extract, run, batch</td></tr>
 <tr><td><code>--no-audio</code></td><td>無音で書き出す</td><td>extract, run, batch</td></tr>
 <tr><td><code>--skip-existing</code></td><td>すでにあるファイルは作り直さない</td><td>extract, run, batch</td></tr>
+<tr><td><code>--overwrite</code></td><td>すでにあるファイルを作り直す(前のファイルは「上書き前」フォルダへ移す)。どちらも付けずに同じ名前のファイルがあると、何もせずに止まります</td><td>extract, run</td></tr>
 <tr><td><code>--no-skip-done</code></td><td>完了済みの動画も作り直す</td><td>batch</td></tr>
 <tr><td><code>--no-resume</code></td><td>途中経過を使わず最初から検出</td><td>detect</td></tr>
 </table>
@@ -418,7 +461,7 @@ uv run meteor still '/Volumes/…/C0085.MP4' --start 120 --end 125 --mode max -o
 </table>
 </section>
 
-<footer>Meteor Detector 使い方ガイド ・ プロジェクト:<code>~/Documents/Claud Code/meteor-detector</code> ・ 詳しい技術情報は README.md を参照</footer>
+<footer>Meteor Detector 使い方ガイド ・ 詳しい技術情報は README.md を参照</footer>
 </main>
 </div>
 
