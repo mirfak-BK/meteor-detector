@@ -199,7 +199,7 @@ def detect_cmd(video, out, scale, sigma, min_line, min_extent, max_frames, mask,
               help=T("--train で、測った痕の長さに加える余裕(秒)"))
 @click.option("--train-max", default=60.0, show_default=True, help=T("--train で延ばす上限(秒)"))
 @click.option("--digest/--no-digest", default=False, show_default=True,
-              help=T("全流星を1本の動画につなげる (_all_meteors.mp4)"))
+              help=T("全流星を1本の動画に結合する (_all_meteors.mp4)"))
 @_clock_options
 def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, font,
                 combined=False, still_sec=1.0, digest=False, audio=True, skip_existing=False,
@@ -297,7 +297,7 @@ def extract_cmd(events_json, outdir, pre, post, copy, still, fmt, timestamp, fon
               help=T("--train で、測った痕の長さに加える余裕(秒)"))
 @click.option("--train-max", default=60.0, show_default=True, help=T("--train で延ばす上限(秒)"))
 @click.option("--digest/--no-digest", default=False, show_default=True,
-              help=T("全流星を1本の動画につなげる (_all_meteors.mp4)"))
+              help=T("全流星を1本の動画に結合する (_all_meteors.mp4)"))
 @click.option("--skip-done/--no-skip-done", default=True, show_default=True,
               help=T("前回、書き出しまで終わった動画は飛ばす"))
 @click.option("--workers", type=int, default=0, show_default=True,
@@ -488,7 +488,7 @@ def still_cmd(video, start, end, mode, out) -> None:
               help=T("--train で、測った痕の長さに加える余裕(秒)"))
 @click.option("--train-max", default=60.0, show_default=True, help=T("--train で延ばす上限(秒)"))
 @click.option("--digest/--no-digest", default=False, show_default=True,
-              help=T("全流星を1本の動画につなげる (_all_meteors.mp4)"))
+              help=T("全流星を1本の動画に結合する (_all_meteors.mp4)"))
 @click.option("--overwrite", is_flag=True,
               help=T("すでにある書き出しファイルを作り直す(前のファイルは「上書き前」フォルダへ移す)"))
 @click.pass_context
@@ -517,14 +517,14 @@ def run_cmd(ctx, video, outdir, scale, sigma, min_line, min_extent, max_frames, 
 @click.argument("videos", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False,
                                                                     path_type=Path))
 @click.option("-o", "--out", required=True, type=click.Path(dir_okay=False, path_type=Path),
-              help=T("つなげた動画の保存先 (.mp4)"))
+              help=T("結合した動画の保存先 (.mp4)"))
 @click.option("--sort-time", is_flag=True,
               help=T("撮影時刻順に並べる(このアプリで書き出した流星の動画のみ。ほかは指定順で最後に)"))
 @click.option("--overwrite", is_flag=True,
               help=T("保存先が既にあれば作り直す(前のファイルは「上書き前」フォルダへ移す)"))
-@click.option("--no-audio", "mute", is_flag=True, help=T("つなげた動画に音声を入れない"))
+@click.option("--no-audio", "mute", is_flag=True, help=T("結合した動画に音声を入れない"))
 def join_cmd(videos, out, sort_time, overwrite, mute) -> None:
-    """好きな動画を指定した順に1本につなげる(形式が違う動画が混ざっていてもよい)。"""
+    """好きな動画を指定した順に1本に結合する(形式が違う動画が混ざっていてもよい)。"""
     from .join import join_videos, sort_by_time
 
     files = sort_by_time(list(videos)) if sort_time else list(videos)
@@ -537,7 +537,7 @@ def join_cmd(videos, out, sort_time, overwrite, mute) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     path, reencoded = join_videos(files, out, progress=lambda i, n, msg: click.echo(msg),
                                   audio=not mute)
-    click.echo(T("{0} 本をつなげました").format(len(files))
+    click.echo(T("{0} 本を結合しました").format(len(files))
                + (T(" (形式が違う動画があったため、そろえて再エンコード)") if reencoded else "")
                + f" → {path}")
 

@@ -140,7 +140,7 @@ def process_video(video: Path, outbase: Path, params: DetectParams, *,
     if opts.get("digest") and (segs := digest_segments_in(res.outdir, video,
                                                           bool(opts.get("combined")))
                                or digest_segments(res.files)):
-        log(T("  全流星を1本につなげています ({0} 本)…").format(len(segs)))
+        log(T("  全流星を1本に結合しています ({0} 本)…").format(len(segs)))
         res.files.append(make_digest(segs, digest_path(res.outdir, video)))
     mark_completed(json_path)
     return res

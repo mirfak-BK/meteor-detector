@@ -191,9 +191,9 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
 
 
 def make_digest(segments: list[Path], out: Path, audio: bool = True) -> Path:
-    """同じ設定で書き出した動画をつなげて1本にする(再エンコードなし)。audio=False で音声を除く。"""
+    """同じ設定で書き出した動画を結合して1本にする(再エンコードなし)。audio=False で音声を除く。"""
     if not segments:
-        raise ValueError(T("つなげる動画がありません"))
+        raise ValueError(T("結合する動画がありません"))
     ffmpeg = _ffmpeg()
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         for seg in segments:
@@ -216,7 +216,7 @@ def digest_path(outdir: Path, video: Path) -> Path:
 
 
 def digest_segments(files: list[Path]) -> list[Path]:
-    """書き出したファイルから、つなげる動画を選ぶ(静止画付き動画があればそちらを優先)。"""
+    """書き出したファイルから、結合する動画を選ぶ(静止画付き動画があればそちらを優先)。"""
     combined = [f for f in files if f.name.endswith("_combined.mp4")]
     if combined:
         return combined
@@ -246,7 +246,7 @@ def _sort_by_time(items: list[tuple[int, Path]], outdir: Path, video: Path) -> l
 
 
 def digest_segments_in(outdir: Path, video: Path, prefer_combined: bool) -> list[Path]:
-    """出力フォルダにある、この動画の全流星の動画(時刻順)。一部だけ書き出し直しても全流星をつなげる。"""
+    """出力フォルダにある、この動画の全流星の動画(時刻順)。一部だけ書き出し直しても全流星を結合する。"""
     import re
 
     pat = re.compile(re.escape(video.stem) + r"_meteor(\d{3,})" +
@@ -266,7 +266,7 @@ def event_files(outdir: Path, video: Path, export_id: int, *, clip: bool = True,
 
 
 def selected_digest_path(outdir: Path, video: Path, name: str) -> Path:
-    """チェックした流星だけをつなげた動画のファイル名 (<動画名>_<name>.mp4)。"""
+    """チェックした流星だけを結合した動画のファイル名 (<動画名>_<name>.mp4)。"""
     import re
 
     name = re.sub(r'[\\/:*?"<>|]+', "_", name.strip()) or "selected"

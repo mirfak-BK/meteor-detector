@@ -354,17 +354,17 @@ class ExportWorker(QObject):
                                            bool(self.opts.get("combined")))
                         or digest_segments(written))
                 if segs:
-                    self.progress.emit(n, n, T("全流星を1本につなげています…"))
+                    self.progress.emit(n, n, T("全流星を1本に結合しています…"))
                     written.append(make_digest(segs, digest_path(self.outdir, self.info.path)))
             if self.opts.get("digest_checked"):
                 segs, missing = selected_segments(
                     self.outdir, self.info.path, [ev.id for ev in self.events],
                     bool(self.opts.get("combined")))
                 if missing:
-                    raise RuntimeError(T("つなげる動画が見つかりません: 番号 ")
+                    raise RuntimeError(T("結合する動画が見つかりません: 番号 ")
                                        + ", ".join(f"{i:03d}" for i in missing)
                                        + T("(「流星の前後の動画」か「静止画 → 動画」を書き出してください)"))
-                self.progress.emit(n, n, T("チェックした流星を1本につなげています…"))
+                self.progress.emit(n, n, T("チェックした流星を1本に結合しています…"))
                 sel = selected_digest_path(self.outdir, self.info.path,
                                            str(self.opts.get("digest_name", "")))
                 self._put_aside([sel])
@@ -410,7 +410,7 @@ VIDEO_SUFFIXES = (".mp4", ".mov", ".m4v")
 
 
 class JoinList(QListWidget):
-    """つなげる動画の一覧。ドラッグで並べ替え、Finder から動画をドロップして追加できる。"""
+    """結合する動画の一覧。ドラッグで並べ替え、Finder から動画をドロップして追加できる。"""
 
     files_dropped = Signal(list)
 
@@ -836,12 +836,12 @@ class MainWindow(QMainWindow):
         self.sp_still_sec = QDoubleSpinBox(minimum=0.1, maximum=60, value=1.0, singleStep=0.5,
                                            decimals=1, suffix=T(" 秒"))
         self._build_box_settings()
-        self.chk_digest = QCheckBox(T("全流星を1本の動画につなげる"))
-        self.chk_digest.setToolTip(T("書き出した動画(まとめた動画があればそちら)を時刻順につなげます "
+        self.chk_digest = QCheckBox(T("全流星を1本の動画に結合する"))
+        self.chk_digest.setToolTip(T("書き出した動画(まとめた動画があればそちら)を時刻順に結合します "
                                    "(_all_meteors.mp4)"))
-        self.chk_digest_sel = QCheckBox(T("チェックした流星だけを1本の動画につなげる"))
+        self.chk_digest_sel = QCheckBox(T("チェックした流星だけを1本の動画に結合する"))
         self.chk_digest_sel.setToolTip(
-            T("明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順につなげ、"
+            T("明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順に結合し、"
             "<動画名>_<名前>.mp4 に保存します。書き出し済みの流星は「作り直さない」をオンに"
             "しておくとすぐにできます"))
         self.ed_digest_name = QLineEdit("selected")
@@ -1033,7 +1033,7 @@ class MainWindow(QMainWindow):
         self.tabs_top = QTabWidget()
         self.tabs_top.addTab(top, T("検出結果"))
         self.tabs_top.addTab(self._batch_group, T("一括処理"))
-        self.tabs_top.addTab(self._build_join_tab(), T("動画をつなげる"))
+        self.tabs_top.addTab(self._build_join_tab(), T("動画結合"))
         split.addWidget(self.tabs_top)
 
         self.tabs = QTabWidget()
@@ -1891,7 +1891,7 @@ class MainWindow(QMainWindow):
             return
         names = "\n".join(f"  {f.name}" for f in files[:12]) + ("\n  …" if len(files) > 12 else "")
         ans = QMessageBox.question(
-            self, APP_NAME, T("{0}、前に書き出したファイルがあります:\n{1}\n\nゴミ箱に移動しますか?(残すと、全流星をつなげた動画に入ってしまいます)").format(reason, names))
+            self, APP_NAME, T("{0}、前に書き出したファイルがあります:\n{1}\n\nゴミ箱に移動しますか?(残すと、全流星を結合した動画に入ってしまいます)").format(reason, names))
         if ans != QMessageBox.StandardButton.Yes:
             return
         failed = [f.name for f in files if not QFile.moveToTrash(str(f))]
@@ -2088,7 +2088,7 @@ class MainWindow(QMainWindow):
         """既にあるファイルを作り直すときは確認する。opts は答えに合わせて書き換える。
 
         上書きする → 前のファイルはゴミ箱へ移してから作り直す。
-        残す → 「作り直さない」と同じ。つなげた動画の名前が既にあるなら、別の名前で作る。
+        残す → 「作り直さない」と同じ。結合した動画の名前が既にあるなら、別の名前で作る。
         """
         if opts.get("skip_existing"):
             existing = []
@@ -2119,7 +2119,7 @@ class MainWindow(QMainWindow):
                 return False
             opts["skip_existing"] = True
         if sel is not None and sel.is_file():
-            # 前に作ったつなげた動画は残し、新しい名前で作る
+            # 前に作った結合した動画は残し、新しい名前で作る
             base = str(opts.get("digest_name", "")).strip() or "selected"
             k = 2
             while selected_digest_path(outdir, self.info.path, f"{base}_{k}").exists():
@@ -2186,7 +2186,7 @@ class MainWindow(QMainWindow):
         self._update_enabled()
 
     def _aside_note(self) -> str:
-        """上書き前のファイルをどこへ移したか、つなげた動画の名前を変えたか(一覧の下に出す文)。"""
+        """上書き前のファイルをどこへ移したか、結合した動画の名前を変えたか(一覧の下に出す文)。"""
         w = self._export_worker
         parts = []
         if w is not None and w.trashed:
@@ -2266,13 +2266,13 @@ class MainWindow(QMainWindow):
             if self.list_batch.count() == n0:
                 QMessageBox.information(self, APP_NAME, T("そのフォルダに動画が見つかりませんでした"))
 
-    # ---------- 好きな動画をつなげる
+    # ---------- 動画結合
     def _build_join_tab(self) -> QWidget:
         g = QWidget()
         v = QVBoxLayout(g)
-        note = QLabel(T("好きな動画を並べた順に1本につなげます。別の動画・別の夜の流星も混ぜられます。"
+        note = QLabel(T("好きな動画を並べた順に1本に結合します。別の動画・別の夜の流星も混ぜられます。"
                       "Finder から動画をドロップして追加、ドラッグで並べ替えできます。"
-                      "このアプリで書き出した動画どうしならすぐにつながります"
+                      "このアプリで書き出した動画どうしならすぐに結合できます"
                       "(大きさや音声の有無が違う動画が混ざるときは、そろえて変換するので時間がかかります)。"))
         note.setWordWrap(True)
         note.setStyleSheet("color:#aaa;")
@@ -2308,13 +2308,13 @@ class MainWindow(QMainWindow):
         h.addWidget(b)
         v.addLayout(h)
         self.chk_join_mute = QCheckBox(T("音声を削除"))
-        self.chk_join_mute.setToolTip(T("つなげた動画に音声を入れません(風の音などを消したいとき)"))
+        self.chk_join_mute.setToolTip(T("結合した動画に音声を入れません(風の音などを消したいとき)"))
         self.chk_join_mute.setChecked(self.settings.value("join_mute", "false") == "true")
         self.chk_join_mute.toggled.connect(
             lambda on: self.settings.setValue("join_mute", "true" if on else "false"))
         v.addWidget(self.chk_join_mute)
         h = QHBoxLayout()
-        self.btn_join = QPushButton(T("つなげる"))
+        self.btn_join = QPushButton(T("結合"))
         self.btn_join.clicked.connect(self.start_join)
         self.btn_join_cancel = QPushButton(T("中止"))
         self.btn_join_cancel.clicked.connect(lambda: self._join_worker and self._join_worker.cancel())
@@ -2350,7 +2350,7 @@ class MainWindow(QMainWindow):
     def _join_add_dialog(self) -> None:
         start = str(self.settings.value("join_dir", "")
                     or (self._video_outdir() if self.info else self._outbase()))
-        paths, _ = QFileDialog.getOpenFileNames(self, T("つなげる動画を選ぶ"), start,
+        paths, _ = QFileDialog.getOpenFileNames(self, T("結合する動画を選ぶ"), start,
                                                 T("動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v)"))
         self._join_add([Path(p) for p in paths])
 
@@ -2401,8 +2401,8 @@ class MainWindow(QMainWindow):
 
     def _join_choose_out(self) -> None:
         start = self.ed_join_out.text() or str(
-            (self._video_outdir() if self.info else self._outbase()) / T("つなげた動画.mp4"))
-        p, _ = QFileDialog.getSaveFileName(self, T("つなげた動画の保存先"), start, "MP4 (*.mp4)")
+            (self._video_outdir() if self.info else self._outbase()) / T("結合した動画.mp4"))
+        p, _ = QFileDialog.getSaveFileName(self, T("結合した動画の保存先"), start, "MP4 (*.mp4)")
         if p:
             self.ed_join_out.setText(p if p.lower().endswith(".mp4") else p + ".mp4")
 
@@ -2423,7 +2423,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, T("SDカードのカメラ用フォルダには保存できません"))
             return
         if out in files:
-            QMessageBox.warning(self, APP_NAME, T("つなげる動画と同じファイルには保存できません"))
+            QMessageBox.warning(self, APP_NAME, T("結合する動画と同じファイルには保存できません"))
             return
         aside = ""
         if out.exists():
@@ -2461,14 +2461,14 @@ class MainWindow(QMainWindow):
 
     @Slot(object, bool)
     def _join_done(self, path: Path, reencoded: bool) -> None:
-        self._join_end(T("{0} 本をつなげました").format(self._join_n)
+        self._join_end(T("{0} 本を結合しました").format(self._join_n)
                        + (T(" (形式が違う動画があったため、そろえて変換しました)") if reencoded else "")
                        + T("。") + f"{self._join_aside}<br>{path}", ok=True)
 
     @Slot(str)
     def _join_failed(self, msg: str) -> None:
         self._join_end(T("エラー") + (T("。") + self._join_aside if self._join_aside else ""))
-        QMessageBox.warning(self, APP_NAME, T("つなげられませんでした:\n{0}").format(msg))
+        QMessageBox.warning(self, APP_NAME, T("結合できませんでした:\n{0}").format(msg))
 
     @Slot()
     def _join_cancelled(self) -> None:

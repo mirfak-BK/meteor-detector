@@ -11,7 +11,7 @@ EN: dict[str, str] = {
         "  {0} meteors ({1} rejected)",
     "  #{0}{1} を書き出し中…":
         "  Exporting #{0}{1}…",
-    "  全流星を1本につなげています ({0} 本)…":
+    "  全流星を1本に結合しています ({0} 本)…":
         "  Joining all meteors into one video ({0} clips)…",
     "  録画開始 {0}":
         "  Recording start {0}",
@@ -71,7 +71,7 @@ EN: dict[str, str] = {
         "With --train, margin added to the measured train length (s)",
     "--train で延ばす上限(秒)":
         "With --train, maximum extension (s)",
-    "全流星を1本の動画につなげる (_all_meteors.mp4)":
+    "全流星を1本の動画に結合する (_all_meteors.mp4)":
         "Join all meteors into one video (_all_meteors.mp4)",
     "{0} 本の動画を処理します → {1}":
         "Processing {0} videos → {1}",
@@ -121,13 +121,13 @@ EN: dict[str, str] = {
         "End (s). If omitted, one frame at the start",
     "出力(.tif=16bit / .png / .jpg)":
         "Output (.tif = 16-bit / .png / .jpg)",
-    "つなげた動画の保存先 (.mp4)":
+    "結合した動画の保存先 (.mp4)":
         "Where to save the joined video (.mp4)",
     "撮影時刻順に並べる(このアプリで書き出した流星の動画のみ。ほかは指定順で最後に)":
         "Sort by recording time (only meteor clips exported by this app; others go last in the given order)",
     "保存先が既にあれば作り直す(前のファイルは「上書き前」フォルダへ移す)":
         "Remake the output if it already exists (the previous file is moved to the \"Previous versions\" folder)",
-    "つなげた動画に音声を入れない":
+    "結合した動画に音声を入れない":
         "Do not include audio in the joined video",
     "0 より大きく 1 以下で指定してください":
         "Enter a value greater than 0 and at most 1",
@@ -201,7 +201,7 @@ EN: dict[str, str] = {
         "Fastest setting: {0} · {1} workers {2:.1f} fps",
     "{0} は既にあります。作り直すなら --overwrite を付けてください":
         "{0} already exists. Add --overwrite to remake it",
-    "{0} 本をつなげました":
+    "{0} 本を結合しました":
         "Joined {0} videos",
     "注意: --copy では時刻表示できません(再エンコードが必要)":
         "Note: the time cannot be displayed with --copy (re-encoding is needed)",
@@ -221,7 +221,7 @@ EN: dict[str, str] = {
         "Previous versions",
     "ffmpeg が見つかりません (brew install ffmpeg)":
         "ffmpeg not found (brew install ffmpeg)",
-    "つなげる動画がありません":
+    "結合する動画がありません":
         "No videos to join",
     "ffmpeg が失敗しました (終了コード {0}):\n":
         "ffmpeg failed (exit code {0}):\n",
@@ -409,13 +409,13 @@ EN: dict[str, str] = {
         "Still image → video in one file",
     "比較明合成の静止画を指定秒数表示してから、流星の動画を続けます (_combined.mp4)":
         "Shows the lighten-composite still for the given seconds, then the meteor clip (_combined.mp4)",
-    "全流星を1本の動画につなげる":
+    "全流星を1本の動画に結合する":
         "Join all meteors into one video",
-    "書き出した動画(まとめた動画があればそちら)を時刻順につなげます (_all_meteors.mp4)":
+    "書き出した動画(まとめた動画があればそちら)を時刻順に結合します (_all_meteors.mp4)":
         "Joins the exported videos (combined videos if any) in time order (_all_meteors.mp4)",
-    "チェックした流星だけを1本の動画につなげる":
+    "チェックした流星だけを1本の動画に結合する":
         "Join only the checked meteors into one video",
-    "明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順につなげ、<動画名>_<名前>.mp4 に保存します。書き出し済みの流星は「作り直さない」をオンにしておくとすぐにできます":
+    "明るい流星だけのまとめ動画などを作るときに。チェックした流星を時刻順に結合し、<動画名>_<名前>.mp4 に保存します。書き出し済みの流星は「作り直さない」をオンにしておくとすぐにできます":
         "For a compilation of, say, only bright meteors. Joins the checked meteors in time order and saves <video>_<name>.mp4. With \"Don't remake exported files\" on, already exported meteors are joined right away",
     "ファイル名に付ける名前 (例 bright → C0088_bright.mp4)":
         "Name added to the file name (e.g. bright → C0088_bright.mp4)",
@@ -491,7 +491,7 @@ EN: dict[str, str] = {
         "Click the \"No.\", \"Duration\", \"Size\" or \"Brightness\" header to sort (again to reverse, another header for time order)",
     "一括処理":
         "Batch",
-    "動画をつなげる":
+    "動画結合":
         "Join Videos",
     "流星を選択するとプレビューを表示します":
         "Select a meteor to see the preview",
@@ -583,7 +583,7 @@ EN: dict[str, str] = {
         "\n  …and {0} more",
     "\n\n保存済みの {0} からも削除します(直す前の JSON は同じフォルダの「上書き前」フォルダに残します)。":
         "\n\nThey are also removed from the saved {0} (the JSON before the change is kept in the \"Previous versions\" folder next to it).",
-    "{0}、前に書き出したファイルがあります:\n{1}\n\nゴミ箱に移動しますか?(残すと、全流星をつなげた動画に入ってしまいます)":
+    "{0}、前に書き出したファイルがあります:\n{1}\n\nゴミ箱に移動しますか?(残すと、全流星を結合した動画に入ってしまいます)":
         "{0}, there are files exported earlier:\n{1}\n\nMove them to the Trash? (If kept, they end up in the video that joins all meteors)",
     "プレビューを作成中…":
         "Making preview…",
@@ -603,7 +603,7 @@ EN: dict[str, str] = {
         "Videos (*.mp4 *.MP4 *.mov *.MOV *.mts *.MTS *.avi *.mxf *.MXF);;All files (*)",
     "動画が入ったフォルダ (SDカードなど)":
         "Folder with videos (SD card etc.)",
-    "好きな動画を並べた順に1本につなげます。別の動画・別の夜の流星も混ぜられます。Finder から動画をドロップして追加、ドラッグで並べ替えできます。このアプリで書き出した動画どうしならすぐにつながります(大きさや音声の有無が違う動画が混ざるときは、そろえて変換するので時間がかかります)。":
+    "好きな動画を並べた順に1本に結合します。別の動画・別の夜の流星も混ぜられます。Finder から動画をドロップして追加、ドラッグで並べ替えできます。このアプリで書き出した動画どうしならすぐに結合できます(大きさや音声の有無が違う動画が混ざるときは、そろえて変換するので時間がかかります)。":
         "Joins any videos into one, in the order listed. Meteors from other videos or other nights can be mixed. Drop videos from Finder to add them and drag to reorder. Videos exported by this app join right away (if sizes or audio differ, they are converted to a common format first, which takes time).",
     "動画を追加…":
         "Add Videos…",
@@ -615,19 +615,19 @@ EN: dict[str, str] = {
         "e.g. /Volumes/…/Geminids_bright_meteors.mp4",
     "音声を削除":
         "Remove audio",
-    "つなげた動画に音声を入れません(風の音などを消したいとき)":
+    "結合した動画に音声を入れません(風の音などを消したいとき)":
         "No audio in the joined video (e.g. to remove wind noise)",
-    "つなげる":
+    "結合":
         "Join",
-    "つなげる動画を選ぶ":
+    "結合する動画を選ぶ":
         "Choose videos to join",
     "動画 (*.mp4 *.MP4 *.mov *.MOV *.m4v)":
         "Videos (*.mp4 *.MP4 *.mov *.MOV *.m4v)",
-    "つなげた動画の保存先":
+    "結合した動画の保存先":
         "Where to save the joined video",
     "準備しています…":
         "Preparing…",
-    "つなげられませんでした:\n{0}":
+    "結合できませんでした:\n{0}":
         "Could not join the videos:\n{0}",
     "{0}/{1}  {2} を検出中…":
         "{0}/{1}  detecting {2}…",
@@ -733,7 +733,7 @@ EN: dict[str, str] = {
         "{0} meteors have not been exported yet. Export them first with \"Export Checked Meteors\" and then add them.",
     "SDカードのカメラ用フォルダには保存できません":
         "Cannot save into the camera folders of an SD card",
-    "つなげる動画と同じファイルには保存できません":
+    "結合する動画と同じファイルには保存できません":
         "Cannot save over one of the videos being joined",
     "{0} は既にあります。上書きしますか?\n前のファイルはゴミ箱へ移します(ゴミ箱が使えないドライブでは同じフォルダの「上書き前」フォルダへ移します)。":
         "{0} already exists. Overwrite it?\nThe previous file is moved to the Trash (on drives without a Trash, to the \"Previous versions\" folder next to it).",
@@ -751,7 +751,7 @@ EN: dict[str, str] = {
         "Not available because this video has no recording-time XML",
     "#{0} を書き出し中…":
         "Exporting #{0}…",
-    "チェックした流星を1本につなげています…":
+    "チェックした流星を1本に結合しています…":
         "Joining the checked meteors into one video…",
     "この環境では動画プレビューを利用できません":
         "Video preview is not available in this environment",
@@ -793,9 +793,9 @@ EN: dict[str, str] = {
         "Export stopped.",
     "そのフォルダに動画が見つかりませんでした":
         "No videos found in that folder",
-    "つなげた動画.mp4":
+    "結合した動画.mp4":
         "joined video.mp4",
-    "つなげました":
+    "結合しました":
         "Joined",
     "  (時計補正 {0:+.2f} 秒)":
         "  (clock correction {0:+.2f} s)",
@@ -809,7 +809,7 @@ EN: dict[str, str] = {
         "Locate {0}",
     "#{0} のプレビューを作れませんでした: {1}":
         "Could not make the preview of #{0}: {1}",
-    "全流星を1本につなげています…":
+    "全流星を1本に結合しています…":
         "Joining all meteors into one video…",
     "  → {0}  ({1} ファイル)":
         "  → {0}  ({1} files)",
@@ -833,7 +833,7 @@ EN: dict[str, str] = {
         "No. {0:03d}  ",
     " / スキップ {0} 本":
         " / {0} skipped",
-    "つなげる動画が見つかりません: 番号 ":
+    "結合する動画が見つかりません: 番号 ":
         "Videos to join not found: No. ",
     "ffprobe が見つかりません (brew install ffmpeg)":
         "ffprobe not found (brew install ffmpeg)",
@@ -841,9 +841,9 @@ EN: dict[str, str] = {
         "Cannot read the video: {0}\n{1}",
     "映像がありません: {0}":
         "No video stream: {0}",
-    "つなげる動画と同じファイルには保存できません: {0}":
+    "結合する動画と同じファイルには保存できません: {0}":
         "Cannot save over one of the videos being joined: {0}",
-    "つなげています…":
+    "結合しています…":
         "Joining…",
     "{0} の変換に失敗しました:\n{1}":
         "Converting {0} failed:\n{1}",
@@ -911,6 +911,6 @@ EN: dict[str, str] = {
         "Make a still image from the frames in the given range.",
     "検出 → 切り出し → 静止画 を一括実行。":
         "Run detection → clip extraction → still images in one go.",
-    "好きな動画を指定した順に1本につなげる(形式が違う動画が混ざっていてもよい)。":
+    "好きな動画を指定した順に1本に結合する(形式が違う動画が混ざっていてもよい)。":
         "Join any videos into one in the given order (videos of different formats can be mixed).",
 }

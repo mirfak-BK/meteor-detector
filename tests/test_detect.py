@@ -472,7 +472,7 @@ def test_old_train_measurement_is_discarded_on_load(tmp_path):
 
 
 def test_selected_digest_uses_only_given_numbers(tmp_path):
-    """チェックした流星だけをつなげる: 指定した番号の動画だけを番号順に選ぶ。"""
+    """チェックした流星だけを結合する: 指定した番号の動画だけを番号順に選ぶ。"""
     from meteor_detector.extract import selected_digest_path, selected_segments
 
     v = tmp_path / "C0088.MP4"
@@ -546,7 +546,7 @@ def test_cli_extract_does_not_overwrite_silently(tmp_path):
 
 
 def test_digest_is_in_time_order(tmp_path):
-    """除外から後でチェックした流星は番号が最後になるが、つなげた動画では時刻順に並ぶ。"""
+    """除外から後でチェックした流星は番号が最後になるが、結合した動画では時刻順に並ぶ。"""
     import json
 
     from meteor_detector.extract import digest_segments_in, selected_segments
@@ -578,7 +578,7 @@ def _clip(path, size="320x180", rate=24, audio=True, sec=1.0, color="black"):
 
 
 def test_join_any_videos(tmp_path):
-    """好きな動画をつなげる: 同じ形式ならそのまま、違う形式が混ざればそろえてからつなげる。"""
+    """動画結合: 同じ形式ならそのまま、違う形式が混ざればそろえてから結合する。"""
     from meteor_detector.join import join_videos, stream_info
 
     a = _clip(tmp_path / "a.mp4")

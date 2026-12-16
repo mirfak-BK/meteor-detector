@@ -1,8 +1,8 @@
-"""好きな動画を選んで1本につなげる。
+"""好きな動画を選んで1本に結合する。
 
-このアプリで書き出した動画どうし(同じ設定)なら再エンコードせずにそのままつなげる。
+このアプリで書き出した動画どうし(同じ設定)なら再エンコードせずにそのまま結合する。
 大きさ・フレームレート・音声の有無などが違う動画が混ざるときは、1本ずつ同じ形式に
-変換してからつなげる(いちばん大きい画面サイズに合わせる。画質の設定は書き出しと同じ libx264 crf16)。
+変換してから結合する(いちばん大きい画面サイズに合わせる。画質の設定は書き出しと同じ libx264 crf16)。
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class StreamInfo:
     height: int
     fps: Fraction
     duration: float
-    video_sig: tuple        # これが全部同じなら再エンコードせずにつなげられる
+    video_sig: tuple        # これが全部同じなら再エンコードせずに結合できる
     audio_sig: tuple | None  # 音声なしは None
 
 
@@ -93,14 +93,14 @@ def sort_by_time(files: list[Path]) -> list[Path]:
     return [f for _, _, f in known] + rest
 
 
-# ---------------------------------------------------------------- つなげる
+# ---------------------------------------------------------------- 結合
 def _convert(src: Path, dst: Path, w: int, h: int, fps: Fraction, audio: bool,
              src_has_audio: bool, cancel: Callable[[], bool] | None) -> None:
-    """1本を、つなげる形式(大きさ・フレームレート・音声)にそろえて書き出す。"""
+    """1本を、結合する形式(大きさ・フレームレート・音声)にそろえて書き出す。"""
     vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
           f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}")
     cmd = [_ffmpeg(), "-y", "-loglevel", "error", "-i", str(src)]
-    if audio and not src_has_audio:  # 音声の無い動画には無音を付ける(全部に音声が無いとつなげられない)
+    if audio and not src_has_audio:  # 音声の無い動画には無音を付ける(全部に音声が無いと結合できない)
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest",
                 "-map", "0:v:0", "-map", "1:a:0"]
     else:
@@ -132,7 +132,7 @@ def join_videos(files: list[Path], out: Path,
                 progress: Callable[[int, int, str], None] | None = None,
                 cancel: Callable[[], bool] | None = None,
                 audio: bool = True) -> tuple[Path, bool]:
-    """files をこの順に1本につなげて out に保存する。(out, 再エンコードしたか) を返す。
+    """files をこの順に1本に結合して out に保存する。(out, 再エンコードしたか) を返す。
 
     audio=False なら音声を入れない(音声の有無が違う動画も、映像の形式が同じなら再エンコードなし)。
 
@@ -140,15 +140,15 @@ def join_videos(files: list[Path], out: Path,
     """
     files = [Path(f) for f in files]
     if len(files) < 1:
-        raise ValueError(T("つなげる動画がありません"))
+        raise ValueError(T("結合する動画がありません"))
     if any(f.resolve() == out.resolve() for f in files):
-        raise ValueError(T("つなげる動画と同じファイルには保存できません: {0}").format(out.name))
+        raise ValueError(T("結合する動画と同じファイルには保存できません: {0}").format(out.name))
     note = progress or (lambda i, n, msg: None)
     infos = [stream_info(f) for f in files]
     same = (len({i.video_sig for i in infos}) == 1
             and (not audio or len({i.audio_sig for i in infos}) == 1))
     if same:
-        note(0, 1, T("つなげています…"))
+        note(0, 1, T("結合しています…"))
         return make_digest(files, out, audio=audio), False
 
     # 形式がそろっていない: いちばん大きい画面サイズと、いちばん多いフレームレート(同数なら先の動画)に
@@ -168,7 +168,7 @@ def join_videos(files: list[Path], out: Path,
             dst = tmpdir / f"{k:04d}.mp4"
             _convert(f, dst, w, h, fps, audio, info.audio_sig is not None, cancel)
             parts.append(dst)
-        note(len(files), len(files) + 1, T("つなげています…"))
+        note(len(files), len(files) + 1, T("結合しています…"))
         return make_digest(parts, out), True
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

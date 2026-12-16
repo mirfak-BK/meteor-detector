@@ -114,7 +114,7 @@ def test_overwrite_puts_old_files_aside(app, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: None)
     assert w._confirm_overwrite([ev], out, dict(opts)) is False
 
-    # 「今あるファイルは残す」→ 作り直さない。つなげた動画は別の名前にする
+    # 「今あるファイルは残す」→ 作り直さない。結合した動画は別の名前にする
     def keep(self):
         return next(b for b in self.buttons() if b.text() == "今あるファイルは残す")
     monkeypatch.setattr(QMessageBox, "clickedButton", keep)
@@ -133,7 +133,7 @@ def test_overwrite_puts_old_files_aside(app, tmp_path, monkeypatch):
 
 
 def test_join_tab(app, tmp_path):
-    """「動画をつなげる」タブ: 追加・並べ替え・外す。"""
+    """「動画結合」タブ: 追加・並べ替え・外す。"""
     from meteor_detector.gui import MainWindow
 
     w = MainWindow()
@@ -154,7 +154,7 @@ def test_join_tab(app, tmp_path):
 
 
 def test_join_finishes_on_gui_thread(app, tmp_path, monkeypatch):
-    """つなげ終わった後の画面の更新は、画面のスレッドで行う(別スレッドで行うとアプリが落ちる)。"""
+    """結合し終わった後の画面の更新は、画面のスレッドで行う(別スレッドで行うとアプリが落ちる)。"""
     import shutil
     import subprocess
 
@@ -185,7 +185,7 @@ def test_join_finishes_on_gui_thread(app, tmp_path, monkeypatch):
             break
         QTest.qWait(50)
     assert threads == [True]
-    assert (tmp_path / "joined.mp4").is_file() and "つなげました" in w.lbl_join.text()
+    assert (tmp_path / "joined.mp4").is_file() and "結合しました" in w.lbl_join.text()
     w.close()
 
 
