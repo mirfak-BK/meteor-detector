@@ -196,6 +196,17 @@ def test_audio_on_off(tmp_path):
                                  still_sec=0.3, meta=m, audio=audio)
             for f in files:
                 assert streams(f) == expect, (f.name, audio)
+    # 静止画 → 動画: 音声は静止画の分だけ遅れ、動画と同じ長さで終わる(apad を無限にしない)
+    comb = tmp_path / "on" / "C0002_meteor001_combined.mp4"
+
+    def dur(kind):
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries",
+                            "stream=duration", "-of", "csv=p=0", str(comb)],
+                           capture_output=True, text=True, check=True)
+        return float(r.stdout.strip())
+
+    assert dur("v:0") > 1.5
+    assert abs(dur("a:0") - dur("v:0")) < 0.05
 
 
 def test_detection_resume_matches_full_run(tmp_path, monkeypatch):

@@ -154,9 +154,15 @@ def extract_clip(video: Path, event: MeteorEvent, out: Path,
     if audio and has_audio(video):
         cmd += ["-map", "1:a:0"]
         if n_lead:
+            # 静止画の分だけ音声を遅らせ、動画と同じ長さまで無音で埋める。
+            # 終わりの無い apad と -shortest の組み合わせは、新しい ffmpeg では
+            # 「No space left on device」で失敗することがあるので、長さを決めて埋める。
             ms = round(n_lead / fps * 1000)
-            cmd += ["-af", f"adelay=delays={ms}:all=1,apad"]
-        cmd += ["-shortest", *X264, *AAC, str(part)]
+            total = (n_lead + (f1 - f0)) / fps
+            af = f"adelay=delays={ms}:all=1,apad=whole_dur={total:.3f},atrim=duration={total:.3f}"
+            cmd += ["-af", af, *X264, *AAC, str(part)]
+        else:
+            cmd += ["-shortest", *X264, *AAC, str(part)]
     else:
         cmd += [*X264, *MUTE, str(part)]
     with tempfile.TemporaryFile() as err:
