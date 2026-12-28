@@ -480,3 +480,34 @@ def test_frames_tab(app, tmp_path):
     assert names == [f"s_f{round(0.5 * fps):06d}.png", f"s_f{fps:06d}.png"]
     assert "2 枚の静止画を保存しました" in w.lbl_frames.text()
     w.close()
+
+
+def test_preview_cleared_on_new_detection(app, tmp_path):
+    """検出を始めるとき・別の動画を開いたときは、前の流星のプレビューを消す。"""
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtGui import QPixmap
+    from test_detect import make_video
+
+    from meteor_detector.gui import MainWindow
+
+    v = tmp_path / "p.avi"
+    make_video(v)
+    w = MainWindow()
+    w.ed_out.setText(str(tmp_path / "out"))
+    assert w.open_video(v)
+    pix = QPixmap(10, 10)
+    w.view_still.set_image(pix)
+    w._loop_range = (0, 1000)
+    w.start_detect()
+    assert w.view_still._pix is None and w._loop_range is None
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.timeout.connect(lambda: w._detect_worker is None and loop.quit())
+    timer.start(20)
+    QTimer.singleShot(60000, loop.quit)
+    loop.exec()
+    timer.stop()
+    w.view_still.set_image(pix)
+    assert w.open_video(v)
+    assert w.view_still._pix is None
+    w.close()

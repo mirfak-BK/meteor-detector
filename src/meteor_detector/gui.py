@@ -1405,6 +1405,7 @@ class MainWindow(QMainWindow):
             self._json_path = None
             self._redo_ids = set()
             self._rebuild_table()
+            self._clear_preview()
         self._clock_changed()
         self._update_enabled()
         self.statusBar().showMessage(T("{0} を開きました").format(path.name))
@@ -1444,6 +1445,7 @@ class MainWindow(QMainWindow):
         w.cancelled.connect(self._detect_cancelled)
         self._detect_worker = w
         self._stop_thumbs()
+        self._clear_preview()
         self._t_start = time.monotonic()
         self.pb_detect.setValue(0)
         self.lbl_detect.setText(T("検出中…"))
@@ -1960,6 +1962,15 @@ class MainWindow(QMainWindow):
             if self.tabs.currentIndex() == 1:
                 self.player.play()
                 self.btn_play.setText(T("❚❚ 一時停止"))
+
+    def _clear_preview(self) -> None:
+        """右下のプレビュー(静止画・動画)を空にする。"""
+        self.table.clearSelection()
+        self.view_still.set_image(None, T("流星を選択するとプレビューを表示します"))
+        self._loop_range = None
+        if self.player is not None:
+            self.player.pause()
+        self.btn_play.setText(T("▶ 再生"))
 
     # ---------- 動画プレビュー
     def _toggle_play(self) -> None:
