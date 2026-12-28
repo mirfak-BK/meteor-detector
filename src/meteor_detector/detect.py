@@ -74,6 +74,15 @@ class DetectParams:
     track_min: int = 3          # この個数以上つながった軌跡を航空機/衛星とみなす
     mask: Path | None = None    # 白=解析対象, 黒=除外 のマスク画像
     local_noise: bool = True    # 場所ごとのノイズに合わせて閾値を上げる(周辺の補正でノイズが多い隅など)
+    plane_rules: bool = True    # 飛行機らしい光跡(並んだ灯火・遅い動き)を除外する
+    lights_sep: float = 15.0    # px。同じフレームでこれ以上ずれて並ぶ光の線を「別の灯火」とみなす
+    lights_min: int = 8         # 並んだ灯火が写ったフレームがこれ以上で、
+    lights_frac: float = 0.4    #   全体のこの割合以上なら飛行機
+    slow_frames: int = 12       # これ以上のフレーム続き、
+    slow_speed: float = 4.0     #   速さ(px/秒)が min_extent のこの倍より遅ければ飛行機(35mm で 240 px/秒)
+    companion_sec: float = 1.0  # 飛行機の直前・直後この秒数のうちに、
+    companion_dist: float = 250.0  # 通り道からこの px 以内を
+    companion_angle: float = 25.0  # この角度以内の向きで動く候補も、同じ飛行機の灯火とみなす
 
 
 def _prep(frame: np.ndarray, p: DetectParams) -> np.ndarray:
@@ -534,6 +543,85 @@ def link_tracks(events: list[MeteorEvent], p: DetectParams) -> list[list[MeteorE
     return tracks
 
 
+def parallel_light_frames(e: MeteorEvent, sep: float) -> tuple[int, int]:
+    """(並んだ光の線が写ったフレーム数, 線が写ったフレーム数)。
+
+    光跡全体の向きに対して、同じフレームの線分の中点が横に sep 以上ずれていれば、
+    別々の灯火が並んで動いている(飛行機の翼端灯・衝突防止灯など)とみなす。
+    流星は1本の線なので、太く写った明るい流星でもずれは小さい。
+    """
+    hits = e.hits
+    if len(hits) < 2:
+        return 0, len({h.frame for h in hits})
+    ends = np.array([(h.x1, h.y1) for h in hits] + [(h.x2, h.y2) for h in hits], np.float64)
+    c = ends.mean(axis=0)
+    _, _, vt = np.linalg.svd(ends - c, full_matrices=False)
+    nrm = np.array([-vt[0][1], vt[0][0]])
+    by_frame: dict[int, list[float]] = {}
+    for h in hits:
+        off = float((np.array([(h.x1 + h.x2) / 2, (h.y1 + h.y2) / 2]) - c) @ nrm)
+        by_frame.setdefault(h.frame, []).append(off)
+    multi = sum(1 for v in by_frame.values() if max(v) - min(v) > sep)
+    return multi, len(by_frame)
+
+
+def looks_like_plane(e: MeteorEvent, p: DetectParams) -> bool:
+    """点滅で途切れずに写った飛行機を見分ける(点滅して途切れるものは link_tracks で見つける)。
+
+    1) 灯火が何本か並んで写っている(近くを通る飛行機)
+    2) ゆっくり動く(遠くの飛行機・人工衛星)。流星はふつう1秒に数度以上動く。
+       速さの基準は焦点距離に合わせた min_extent に比例させる(35mm で約 3°/秒)。
+    """
+    multi, nf = parallel_light_frames(e, p.lights_sep)
+    if multi >= p.lights_min and multi >= p.lights_frac * nf:
+        return True
+    if e.n_frames >= p.slow_frames and e.duration_sec > 0:
+        speed = e.extent / (e.n_frames / e.fps)
+        if speed < p.slow_speed * p.min_extent:
+            return True
+    return False
+
+
+def _axis(e: MeteorEvent) -> tuple[np.ndarray, np.ndarray] | None:
+    """光跡の中心と、動いている向き(単位ベクトル)。
+
+    2フレーム以上に写っていれば、線分の中点がフレームごとに動いた向き(短い候補では
+    線分の形より確か)。1フレームだけなら線分の向き。
+    """
+    if not e.hits:
+        return None
+    mids = np.array([((h.x1 + h.x2) / 2, (h.y1 + h.y2) / 2) for h in e.hits], np.float64)
+    frames = np.array([h.frame for h in e.hits], np.float64)
+    c = mids.mean(axis=0)
+    if len(set(frames.tolist())) >= 2:
+        t = frames - frames.mean()
+        v = np.array([(t @ (mids[:, 0] - c[0])), (t @ (mids[:, 1] - c[1]))]) / float(t @ t)
+        n = float(np.hypot(*v))
+        if n > 1e-6:
+            return c, v / n
+    ends = np.array([(h.x1, h.y1) for h in e.hits] + [(h.x2, h.y2) for h in e.hits], np.float64)
+    _, _, vt = np.linalg.svd(ends - ends.mean(axis=0), full_matrices=False)
+    return c, vt[0]
+
+
+def _plane_companion(e: MeteorEvent, plane: MeteorEvent, p: DetectParams) -> bool:
+    """飛行機の直前・直後に、その通り道の延長上を同じ向きに動いている候補か(灯火が途中で
+    途切れて別の候補になったもの)。"""
+    gap = round(p.companion_sec * plane.fps)
+    after = plane.end_frame - 2 <= e.start_frame <= plane.end_frame + gap
+    before = plane.start_frame - gap <= e.end_frame <= plane.start_frame + 2
+    if not (after or before):  # 飛行機の直前・直後に続くものだけ(同時に別の場所を流れた流星は残す)
+        return False
+    a, b = _axis(plane), _axis(e)
+    if a is None or b is None:
+        return False
+    (pc, pd), (ec, ed) = a, b
+    if abs(float(pd @ ed)) < np.cos(np.radians(p.companion_angle)):
+        return False
+    off = ec - pc
+    return abs(float(off @ np.array([-pd[1], pd[0]]))) < p.companion_dist
+
+
 def classify(events: list[MeteorEvent], p: DetectParams
              ) -> tuple[list[MeteorEvent], list[MeteorEvent]]:
     """候補を流星と除外に分ける。除外には reject に理由を入れる。"""
@@ -550,6 +638,16 @@ def classify(events: list[MeteorEvent], p: DetectParams
             e.reject = "long"   # 長時間続く光跡
         elif e.n_frames < p.min_frames or e.extent < p.min_extent:
             e.reject = "noise"
+        elif p.plane_rules and looks_like_plane(e, p):
+            e.reject = "plane"  # 飛行機・鳥など(並んだ光・ゆっくりした動き)
+    if p.plane_rules:  # 飛行機の続き(さらにその続き…)も飛行機
+        planes = [e for e in events if e.reject == "plane"]
+        while planes:
+            new = [e for e in events
+                   if e.reject is None and any(_plane_companion(e, pl, p) for pl in planes)]
+            for e in new:
+                e.reject = "plane"
+            planes = new
     meteors = [e for e in events if e.reject is None]
     rejected = [e for e in events if e.reject is not None]
     for i, e in enumerate(meteors, 1):

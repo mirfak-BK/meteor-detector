@@ -1025,4 +1025,6 @@ EN: dict[str, str] = {
         'Focal length of the lens (full-frame equivalent). "Match lengths" converts the lengths for a 35mm lens at 24p (25 px / 60 px) to this focal length. If a video is open, its frame rate is taken into account too (segments about 0.8× at 30p)',
     '{0} mm・{3:.2f} fps に合わせました: 線分 {1} px、流星全体 {2} px':
         'Matched to {0} mm, {3:.2f} fps: segment {1} px, whole meteor {2} px',
+    '除外: 飛行機・鳥など':
+        'Rejected: aircraft, birds, etc.',
 }

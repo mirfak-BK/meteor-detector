@@ -209,7 +209,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--lin
 <tr><td>Analysis resolution</td><td>1/2 (standard), 1/4 (fast), full size (accurate, slow)</td><td>1/2</td></tr>
 <tr><td>Parallel workers</td><td>Number of sections analyzed at once. "Automatic" uses the bench result</td><td>Automatic</td></tr>
 <tr><td>Reading method</td><td>Software / hardware / hardware + GPU scaling. "Automatic" uses the bench result</td><td>Automatic</td></tr>
-<tr><td>Reject aircraft and satellites</td><td>Rejects blinking moving lights and long-lasting trails</td><td>on</td></tr>
+<tr><td>Reject aircraft and satellites</td><td>Rejects blinking moving lights and long-lasting trails. Nearby aircraft showing several lights side by side, slowly moving distant aircraft (slower than about 240 px per second at 35mm), and pieces of their lights that continue after a gap are also marked "Rejected: aircraft, birds, etc." (birds lit by town lights flying side by side are rejected this way too)</td><td>on</td></tr>
 <tr><td>Local noise</td><td>Learns the noise level in each part of the frame and raises the threshold where noise is high (e.g. corners brightened by vignetting correction). Works automatically</td><td>automatic</td></tr>
 <tr><td>Mask</td><td>Paint areas that cause false detections (landscape, buildings, street lights) to exclude them (see "Mask" below). Also used in batch processing</td><td>none</td></tr>
 <tr><td>Export everything after detection without review</td><td>Exports automatically with the export settings when detection finishes</td><td>off</td></tr>

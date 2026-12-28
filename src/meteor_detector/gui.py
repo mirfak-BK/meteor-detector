@@ -145,6 +145,7 @@ APP_NAME = "Meteor Detector"
 REJECT_LABELS = {
     None: T("流星"),
     "track": T("除外: 飛行機・衛星"),
+    "plane": T("除外: 飛行機・鳥など"),
     "long": T("除外: 長時間の光跡"),
     "noise": T("除外: ノイズ"),
 }
@@ -2116,6 +2117,7 @@ class MainWindow(QMainWindow):
                          mask=mask)
         if not self.chk_track.isChecked():
             p.track_min = 10 ** 9
+            p.plane_rules = False
         return p
 
     def _selected_events(self) -> list[MeteorEvent]:

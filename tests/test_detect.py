@@ -857,3 +857,35 @@ def test_faint_thin_dotted_meteor(tmp_path):
     assert e.end_frame - e.start_frame + 1 >= 10 and e.bbox[3] > 300
     good, _ = detect(nv, p, decoder="opencv")
     assert good == []
+
+
+def test_plane_rules():
+    """並んだ灯火で飛ぶ飛行機・ゆっくり動く飛行機は除外し、流星(明るく太いものも)は残す。"""
+    from meteor_detector.models import LineHit
+
+    def event(segs, fps=30.0):
+        hits = [LineHit(f, x1, y1, x2, y2, ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5, 30.0)
+                for f, x1, y1, x2, y2 in segs]
+        xs = [h.x1 for h in hits] + [h.x2 for h in hits]
+        ys = [h.y1 for h in hits] + [h.y2 for h in hits]
+        f0, f1 = min(h.frame for h in hits), max(h.frame for h in hits)
+        return MeteorEvent(id=0, start_frame=f0, end_frame=f1, fps=fps,
+                           bbox=(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)),
+                           peak_brightness=30.0, hits=hits)
+
+    p = DetectParams()
+    # 近くを通る飛行機: 3つの灯火が 30px ずつ離れて並び、1フレームに 45px 進む(速いので速さでは区別できない)
+    plane = event([(i, 100 + 45 * i, 300 + 30 * k, 140 + 45 * i, 300 + 30 * k)
+                   for i in range(40) for k in range(3)])
+    # 遠くの飛行機: 1本の光が 1フレームに 5px(30fps で 150px/秒)
+    slow = event([(i, 500 + 5 * i, 800, 525 + 5 * i, 800) for i in range(30)])
+    # 明るい流星: 1フレームに 30px、太いので少しずれた線分が重なって出る
+    meteor = event([(i, 1000 + 30 * i, 500 + 10 * i + d, 1028 + 30 * i, 509 + 10 * i + d)
+                    for i in range(15) for d in (0, 4)])
+    # 飛行機の灯火の一部が、少し後に別の候補として通り道の先に出たもの
+    tail = event([(i, 100 + 45 * i, 300, 140 + 45 * i, 300) for i in range(42, 52)])
+    good, _ = classify([plane, slow, meteor, tail], p)
+    assert good == [meteor]
+    assert plane.reject == slow.reject == tail.reject == "plane"
+    good, _ = classify([plane, slow], DetectParams(plane_rules=False))
+    assert len(good) == 2
