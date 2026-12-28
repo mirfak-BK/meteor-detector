@@ -511,3 +511,24 @@ def test_preview_cleared_on_new_detection(app, tmp_path):
     assert w.open_video(v)
     assert w.view_still._pix is None
     w.close()
+
+
+def test_focal_helper_uses_frame_rate(app, tmp_path):
+    """「長さを合わせる」: 30p の動画では1フレームの線分を 24p の約 0.8 倍にする。"""
+    from test_detect import make_video
+
+    from meteor_detector.gui import MainWindow
+
+    w = MainWindow()
+    w.sp_focal.setValue(35)
+    w._apply_focal()
+    assert (w.sp_minline.value(), w.sp_minext.value()) == (25, 60)
+    v = tmp_path / "f.avi"
+    make_video(v)  # 30fps
+    assert w.open_video(v)
+    w._apply_focal()
+    assert (w.sp_minline.value(), w.sp_minext.value()) == (20, 60)
+    w.sp_focal.setValue(20)
+    w._apply_focal()
+    assert (w.sp_minline.value(), w.sp_minext.value()) == (11, 34)
+    w.close()

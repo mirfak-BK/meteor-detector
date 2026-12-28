@@ -311,8 +311,6 @@ EN: dict[str, str] = {
         "Minimum length of a line picked up as a meteor (segment in one frame, original resolution)",
     "流星とみなす最小の大きさ(流れた範囲全体の対角、元の解像度)。これより短い光は流星にしない":
         "Minimum size of a meteor (diagonal of the whole path, original resolution). Shorter lights are not counted as meteors",
-    "撮影したレンズの焦点距離(フルサイズ換算)。「合わせる」で、35mm 基準の長さ 25 px / 60 px をこの焦点距離に換算します":
-        "Focal length of the lens (full-frame equivalent). \"Match lengths\" converts the 35mm values 25 px / 60 px to this focal length",
     "長さを合わせる":
         "Match lengths",
     "自動 ({0})":
@@ -1023,4 +1021,8 @@ EN: dict[str, str] = {
         'Could not extract the frames:\n{0}',
     '{0} 枚の静止画を作ります。続けますか?':
         'This will make {0} still images. Continue?',
+    '撮影したレンズの焦点距離(フルサイズ換算)。「長さを合わせる」で、35mm・24p 基準の長さ 25 px / 60 px をこの焦点距離に換算します。動画を開いていれば、フレームレートも考えます(30p なら線分を約 0.8 倍)':
+        'Focal length of the lens (full-frame equivalent). "Match lengths" converts the lengths for a 35mm lens at 24p (25 px / 60 px) to this focal length. If a video is open, its frame rate is taken into account too (segments about 0.8× at 30p)',
+    '{0} mm・{3:.2f} fps に合わせました: 線分 {1} px、流星全体 {2} px':
+        'Matched to {0} mm, {3:.2f} fps: segment {1} px, whole meteor {2} px',
 }

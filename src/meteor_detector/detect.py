@@ -85,25 +85,55 @@ def _prep(frame: np.ndarray, p: DetectParams) -> np.ndarray:
     return g
 
 
+_NEIGHBORS = np.ones((3, 3), np.float32)
+
+
+def noise_sigma(absdiff: np.ndarray, mask: np.ndarray | None = None) -> float:
+    """フレーム間の差(絶対値)から、ノイズの標準偏差を見積もる。
+
+    明るくなった所だけを残した差(cv2.subtract)は半分以上が 0 になり、そこから中央値や
+    MAD を取ると 0 になってしまう(感度の設定が効かなくなる)ので、差の絶対値を使う。
+    ノイズは明るくも暗くもなるので、|差| の中央値 × 1.4826 が標準偏差の目安になる。
+    """
+    a = absdiff[::4, ::4]
+    if mask is not None:  # 除外した範囲(地上など)は数えない
+        a = a[mask[::4, ::4] > 0]
+    return float(np.median(a)) * 1.4826 if a.size else 0.0
+
+
 def detect_lines(diff: np.ndarray, p: DetectParams, floor: float = 8.0,
-                 noise_factor: np.ndarray | None = None) -> list[tuple[int, int, int, int]]:
+                 noise_factor: np.ndarray | None = None,
+                 sigma_noise: float | None = None) -> list[tuple[int, int, int, int]]:
     """増光差分から直線状の光跡を探す。floor は閾値の下限(OpenCV のグレー尺度で 8)。
 
     noise_factor … 場所ごとの閾値の倍率(diff と同じ大きさ、1 以上)。ノイズの多い場所ほど大きい。
+    sigma_noise … ノイズの標準偏差(noise_sigma で見積もったもの)。閾値は sigma × これ。
+                  None なら diff から見積もる(古い方法。diff が 0 ばかりだと下限 floor になる)。
     """
-    med = float(np.median(diff))
-    mad = float(np.median(np.abs(diff - med))) * 1.4826 + 1e-3
-    thr = max(med + p.sigma * mad, floor)
+    if sigma_noise is None:
+        med = float(np.median(diff))
+        sigma_noise = float(np.median(np.abs(diff - med))) * 1.4826
+        base = med
+    else:
+        base = 0.0
+    thr = max(base + p.sigma * (sigma_noise + 1e-3), floor)
     if noise_factor is None:
         _, binary = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
     else:
         binary = cv2.compare(diff.astype(np.float32), noise_factor * np.float32(thr), cv2.CMP_GT)
-    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    # 孤立した点(ノイズ)だけを消す。周りに明るい点が2つ以上ある点は残すので、
+    # 幅1画素の細い流星や、点線のように写った流星も消えない
+    # (以前の 2×2 のオープニングは、細い線をまるごと消してしまっていた)
+    # (8bit のまま数えると OpenCV の内部で丸められて正しく数えられないので、小数で数える)
+    lit = (binary > 0).astype(np.float32)
+    count = cv2.filter2D(lit, -1, _NEIGHBORS, borderType=cv2.BORDER_CONSTANT)
+    binary[count < 2.5] = 0
     if cv2.countNonZero(binary) == 0:
         return []
-    lines = cv2.HoughLinesP(binary, rho=1, theta=np.pi / 180, threshold=15,
-                            minLineLength=max(5, int(p.min_line * p.scale)),
-                            maxLineGap=p.max_gap)
+    min_len = max(5, int(p.min_line * p.scale))
+    # 線とみなす点の数(投票数)は線の長さに合わせる(固定の 15 では、短い線分を拾えなかった)
+    lines = cv2.HoughLinesP(binary, rho=1, theta=np.pi / 180, threshold=max(6, int(min_len * 0.6)),
+                            minLineLength=min_len, maxLineGap=p.max_gap)
     if lines is None:
         return []
     # OpenCV のバージョンにより (N,1,4) / (N,4) が返るため正規化
@@ -241,7 +271,8 @@ def scan_range(video: Path, p: DetectParams, read_from: int, end: int, *,
                 if mask is not None:
                     diff = cv2.bitwise_and(diff, mask)
                 factor = noise.update(cur, prev) if noise is not None else None
-                for x1, y1, x2, y2 in detect_lines(diff, p, floor, factor):
+                sig = noise_sigma(cv2.absdiff(cur, prev), mask)
+                for x1, y1, x2, y2 in detect_lines(diff, p, floor, factor, sig):
                     X1, Y1, X2, Y2 = (int(v * inv) for v in (x1, y1, x2, y2))
                     length = math.hypot(X2 - X1, Y2 - Y1)
                     if length < p.min_line:

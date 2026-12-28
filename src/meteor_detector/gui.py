@@ -721,7 +721,8 @@ class MainWindow(QMainWindow):
                                   "これより短い光は流星にしない"))
         self.sp_focal = QSpinBox(minimum=8, maximum=600, value=35, suffix=" mm")
         self.sp_focal.setToolTip(T("撮影したレンズの焦点距離(フルサイズ換算)。"
-                                 "「合わせる」で、35mm 基準の長さ 25 px / 60 px をこの焦点距離に換算します"))
+                                 "「長さを合わせる」で、35mm・24p 基準の長さ 25 px / 60 px をこの焦点距離に換算します。"
+                                 "動画を開いていれば、フレームレートも考えます(30p なら線分を約 0.8 倍)"))
         self.btn_focal = QPushButton(T("長さを合わせる"))
         self.btn_focal.clicked.connect(self._apply_focal)
         self.cb_scale = QComboBox()
@@ -1750,16 +1751,26 @@ class MainWindow(QMainWindow):
         if old_ids:
             self._trash_old_files(old_ids)
 
-    # 「最小の長さ」の基準(35mm レンズで撮ったときにちょうどよい値)
-    BASE_FOCAL, BASE_MIN_LINE, BASE_MIN_EXTENT = 35, 25, 60
+    # 「最小の長さ」の基準(35mm レンズ・24p で撮ったときにちょうどよい値)
+    BASE_FOCAL, BASE_MIN_LINE, BASE_MIN_EXTENT, BASE_FPS = 35, 25, 60, 24000 / 1001
 
     def _apply_focal(self) -> None:
-        """焦点距離に合わせて最小の長さを換算する(写る長さは焦点距離に比例する)。"""
+        """焦点距離(と開いている動画のフレームレート)に合わせて最小の長さを換算する。
+
+        写る長さは焦点距離に比例する。1フレームの線分の長さは露出時間(最長で 1/フレームレート)
+        に比例するので、30p なら 24p の約 0.8 倍にする。流星全体の長さはフレームレートに関係しない。
+        """
         r = self.sp_focal.value() / self.BASE_FOCAL
-        self.sp_minline.setValue(max(5, round(self.BASE_MIN_LINE * r)))
+        fr = min(1.0, self.BASE_FPS / self.info.fps) if self.info is not None and self.info.fps else 1.0
+        self.sp_minline.setValue(max(5, round(self.BASE_MIN_LINE * r * fr)))
         self.sp_minext.setValue(max(10, round(self.BASE_MIN_EXTENT * r)))
-        self.statusBar().showMessage(
-            T("{0} mm に合わせました: 線分 {1} px、流星全体 {2} px").format(self.sp_focal.value(), self.sp_minline.value(), self.sp_minext.value()), 8000)
+        if fr < 0.999:
+            msg = T("{0} mm・{3:.2f} fps に合わせました: 線分 {1} px、流星全体 {2} px").format(
+                self.sp_focal.value(), self.sp_minline.value(), self.sp_minext.value(), self.info.fps)
+        else:
+            msg = T("{0} mm に合わせました: 線分 {1} px、流星全体 {2} px").format(
+                self.sp_focal.value(), self.sp_minline.value(), self.sp_minext.value())
+        self.statusBar().showMessage(msg, 8000)
 
     # ---------- マスク(検出から除外する範囲)
     mask_path: Path | None = None

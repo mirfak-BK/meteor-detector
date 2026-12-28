@@ -824,3 +824,36 @@ def test_stack_modes_and_extract_frames(tmp_path, monkeypatch):
     assert files[0].name == "m_f000005_2.tif"
     files = extract_frames([v], out, "png", start_sec=1.0, end_sec=2.0, every=48)
     assert [p.name for p in files] == ["m_f000010.png"]
+
+
+def test_faint_thin_dotted_meteor(tmp_path):
+    """幅1画素・点線状で1フレームの線分が短い暗い流星も見つけ、ノイズだけの動画では何も出さない。
+
+    (2×2 のオープニングと固定の投票数 15 では、こうした流星は明るい2フレームしか拾えなかった)
+    """
+    from meteor_detector.detect import detect
+
+    rng = np.random.default_rng(1)
+    w, h, n = 960, 540, 60
+
+    def write(path, meteor):
+        vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"FFV1"), 30, (w, h))
+        for i in range(n):
+            f = np.clip(rng.normal(40, 2.0, (h, w)), 0, 255).astype(np.uint8)
+            if meteor and 20 <= i < 34:  # 1フレームに約 26px、少し間をあけて点線のように
+                y0 = 60 + (i - 20) * 28
+                for y in range(y0, y0 + 24, 6):
+                    cv2.line(f, (480, y), (480, y + 4), 75, 1)
+            vw.write(cv2.cvtColor(f, cv2.COLOR_GRAY2BGR))
+        vw.release()
+
+    v, nv = tmp_path / "faint.mkv", tmp_path / "noise.mkv"
+    write(v, True)
+    write(nv, False)
+    p = DetectParams(scale=1.0, min_line=20, min_extent=48)
+    good, _ = detect(v, p, decoder="opencv")
+    assert len(good) == 1
+    e = good[0]
+    assert e.end_frame - e.start_frame + 1 >= 10 and e.bbox[3] > 300
+    good, _ = detect(nv, p, decoder="opencv")
+    assert good == []
